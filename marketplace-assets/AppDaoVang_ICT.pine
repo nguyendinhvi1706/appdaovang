@@ -215,29 +215,29 @@ if fire
                         tgt    := t
             if not na(tgt)
                 rr = bestRr
-                    sigEntry := entry
-                    sigSl    := sl
-                    sigTp    := tgt
-                    sigDir   := bull ? 1 : -1
+                sigEntry := entry
+                sigSl    := sl
+                sigTp    := tgt
+                sigDir   := bull ? 1 : -1
 
-                    line.new(bar_index, entry, bar_index + 20, entry, color = color.yellow, width = 2)
-                    line.new(bar_index, sl,    bar_index + 20, sl,    color = color.red,   width = 2, style = line.style_dashed)
-                    line.new(bar_index, tgt,   bar_index + 20, tgt,   color = color.green, width = 2, style = line.style_dashed)
-                    label.new(bar_index + 20, entry,
-                         (bull ? "ICT BUY " : "ICT SELL ") + str.tostring(entry, format.mintick) +
-                         "\nSL " + str.tostring(sl, format.mintick) +
-                         "\nTP " + str.tostring(tgt, format.mintick) +
-                         "\nRR 1:" + str.tostring(rr, "#.##"),
-                         style = label.style_label_left,
-                         color = bull ? color.new(color.green, 20) : color.new(color.red, 20),
-                         textcolor = color.white, size = size.small)
+                line.new(bar_index, entry, bar_index + 20, entry, color = color.yellow, width = 2)
+                line.new(bar_index, sl,    bar_index + 20, sl,    color = color.red,   width = 2, style = line.style_dashed)
+                line.new(bar_index, tgt,   bar_index + 20, tgt,   color = color.green, width = 2, style = line.style_dashed)
+                label.new(bar_index + 20, entry,
+                     (bull ? "ICT BUY " : "ICT SELL ") + str.tostring(entry, format.mintick) +
+                     "\nSL " + str.tostring(sl, format.mintick) +
+                     "\nTP " + str.tostring(tgt, format.mintick) +
+                     "\nRR 1:" + str.tostring(rr, "#.##"),
+                     style = label.style_label_left,
+                     color = bull ? color.new(color.green, 20) : color.new(color.red, 20),
+                     textcolor = color.white, size = size.small)
 
-                    if alertOn
-                        alert("ICT " + (bull ? "BUY" : "SELL") +
-                             " | Entry " + str.tostring(entry, format.mintick) +
-                             " | SL " + str.tostring(sl, format.mintick) +
-                             " | TP " + str.tostring(tgt, format.mintick),
-                             alert.freq_once_per_bar_close)
+                if alertOn
+                    alert("ICT " + (bull ? "BUY" : "SELL") +
+                         " | Entry " + str.tostring(entry, format.mintick) +
+                         " | SL " + str.tostring(sl, format.mintick) +
+                         " | TP " + str.tostring(tgt, format.mintick),
+                         alert.freq_once_per_bar_close)
 
 // ---------------- Bảng trạng thái: cho biết ĐANG DỪNG Ở BƯỚC NÀO ----------------
 var table info = table.new(position.top_right, 2, 6, border_width = 1)

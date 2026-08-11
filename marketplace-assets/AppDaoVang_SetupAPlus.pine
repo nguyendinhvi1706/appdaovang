@@ -223,32 +223,32 @@ if chochBuy or chochSell
                             tgt    := t
                 if not na(tgt)
                     rr = bestRr
-                        sigEntry := entry
-                        sigSl    := sl
-                        sigTp    := tgt
-                        sigDir   := bull ? 1 : -1
+                    sigEntry := entry
+                    sigSl    := sl
+                    sigTp    := tgt
+                    sigDir   := bull ? 1 : -1
 
-                        if showOB
-                            bo = box.new(obIdx, obTop, bar_index + 12, obBot,
-                                 border_color = bull ? color.new(color.lime, 30) : color.new(color.red, 30),
-                                 bgcolor = bull ? color.new(color.lime, 88) : color.new(color.red, 88))
-                            array.push(obBoxes, bo)
+                    if showOB
+                        bo = box.new(obIdx, obTop, bar_index + 12, obBot,
+                             border_color = bull ? color.new(color.lime, 30) : color.new(color.red, 30),
+                             bgcolor = bull ? color.new(color.lime, 88) : color.new(color.red, 88))
+                        array.push(obBoxes, bo)
 
-                        if showLevels
-                            line.new(bar_index, entry, bar_index + 20, entry,
-                                 color = color.yellow, width = 2)
-                            line.new(bar_index, sl, bar_index + 20, sl,
-                                 color = color.red, width = 2, style = line.style_dashed)
-                            line.new(bar_index, tgt, bar_index + 20, tgt,
-                                 color = color.green, width = 2, style = line.style_dashed)
-                            label.new(bar_index + 20, entry,
-                                 (bull ? "BUY " : "SELL ") + str.tostring(entry, format.mintick) +
-                                 "\nSL " + str.tostring(sl, format.mintick) +
-                                 "\nTP " + str.tostring(tgt, format.mintick) +
-                                 "\nRR 1:" + str.tostring(rr, "#.##"),
-                                 style = label.style_label_left,
-                                 color = bull ? color.new(color.green, 20) : color.new(color.red, 20),
-                                 textcolor = color.white, size = size.small)
+                    if showLevels
+                        line.new(bar_index, entry, bar_index + 20, entry,
+                             color = color.yellow, width = 2)
+                        line.new(bar_index, sl, bar_index + 20, sl,
+                             color = color.red, width = 2, style = line.style_dashed)
+                        line.new(bar_index, tgt, bar_index + 20, tgt,
+                             color = color.green, width = 2, style = line.style_dashed)
+                        label.new(bar_index + 20, entry,
+                             (bull ? "BUY " : "SELL ") + str.tostring(entry, format.mintick) +
+                             "\nSL " + str.tostring(sl, format.mintick) +
+                             "\nTP " + str.tostring(tgt, format.mintick) +
+                             "\nRR 1:" + str.tostring(rr, "#.##"),
+                             style = label.style_label_left,
+                             color = bull ? color.new(color.green, 20) : color.new(color.red, 20),
+                             textcolor = color.white, size = size.small)
 
 sigFired = sigDir != 0 and (chochBuy or chochSell)
 if alertOn and sigFired
