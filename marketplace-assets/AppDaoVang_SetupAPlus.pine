@@ -97,21 +97,25 @@ var int   sweepBar     = na
 var float sweepExtreme = na
 var int   sweepDir     = 0        // 1 = chuẩn bị Buy, -1 = chuẩn bị Sell
 var float chochLevel   = na
+var bool  chochDone    = false    // CHOCH chỉ đánh dấu MỘT lần cho mỗi cú quét
 
 if isSweepBuy
     sweepBar     := bar_index
     sweepExtreme := low
     sweepDir     := 1
     chochLevel   := lastSwingHigh
+    chochDone    := false
 if isSweepSell
     sweepBar     := bar_index
     sweepExtreme := high
     sweepDir     := -1
     chochLevel   := lastSwingLow
+    chochDone    := false
 
 // Cú quét hết hạn nếu quá lâu không có CHOCH
 if not na(sweepBar) and bar_index - sweepBar > sweepLookback
-    sweepDir := 0
+    sweepDir  := 0
+    chochDone := false
 
 plotshape(isSweepBuy,  title = "Sweep Buy",  style = shape.triangleup,
      location = location.belowbar, color = color.new(color.aqua, 0), size = size.tiny, text = "SWEEP")
@@ -119,12 +123,15 @@ plotshape(isSweepSell, title = "Sweep Sell", style = shape.triangledown,
      location = location.abovebar, color = color.new(color.orange, 0), size = size.tiny, text = "SWEEP")
 
 // ---------------- BƯỚC 4: CHOCH ----------------
-chochBuy  = sweepDir ==  1 and not na(chochLevel) and high > chochLevel
-chochSell = sweepDir == -1 and not na(chochLevel) and low  < chochLevel
+// Chỉ nhận nến ĐẦU TIÊN phá cấu trúc — nếu không, mọi nến sau đó vẫn nằm trên mốc đều bị đánh dấu
+// CHOCH, tạo chuỗi nhãn chồng lên nhau và gây hiểu nhầm là có nhiều tín hiệu liên tiếp.
+chochBuy  = sweepDir ==  1 and not chochDone and not na(chochLevel) and high > chochLevel
+chochSell = sweepDir == -1 and not chochDone and not na(chochLevel) and low  < chochLevel
 
 var int chochBar = na
 if chochBuy or chochSell
-    chochBar := bar_index
+    chochBar  := bar_index
+    chochDone := true
 
 plotshape(chochBuy,  title = "CHOCH Buy",  style = shape.labelup,
      location = location.belowbar, color = color.new(color.lime, 0),
@@ -202,11 +209,20 @@ if chochBuy or chochSell
                 sl = math.abs(entry - slRaw) >= minDist ? slRaw : (bull ? entry - minDist : entry + minDist)
                 slDist = math.abs(entry - sl)
 
-                // TP tại thanh khoản đối diện: ưu tiên PDH/PDL rồi tới swing
-                float tgt = bull ? (na(pdh) ? lastSwingHigh : pdh) : (na(pdl) ? lastSwingLow : pdl)
-                if not na(tgt) and slDist > 0
-                    rr = math.abs(tgt - entry) / slDist
-                    if rr >= minRR and rr <= maxRR
+                // TP tại thanh khoản đối diện. BẮT BUỘC kiểm tra HƯỚNG: mục tiêu phải nằm ĐÚNG phía
+                // trước mặt (trên entry với lệnh Buy, dưới entry với lệnh Sell). Trước đây chỉ dùng
+                // math.abs() để tính RR nên khi PDH nằm THẤP hơn entry (giá đã chạy vượt xa đỉnh
+                // ngày hôm trước), chỉ báo vẫn nhận nó làm TP — sinh ra lệnh BUY có TP nằm dưới giá vào.
+                float tgt = na
+                float bestRr = na
+                for t in array.from(bull ? pdh : pdl, bull ? lastSwingHigh : lastSwingLow)
+                    if not na(t) and slDist > 0 and (bull ? t > entry : t < entry)
+                        r = math.abs(t - entry) / slDist
+                        if r >= minRR and r <= maxRR and (na(bestRr) or r < bestRr)
+                            bestRr := r
+                            tgt    := t
+                if not na(tgt)
+                    rr = bestRr
                         sigEntry := entry
                         sigSl    := sl
                         sigTp    := tgt

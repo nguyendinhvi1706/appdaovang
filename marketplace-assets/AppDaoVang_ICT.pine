@@ -113,20 +113,24 @@ var int   swBar = na
 var float swExt = na
 var int   swDir = 0
 var float mssLvl = na
+var bool  mssDone = false      // MSS chỉ được đánh dấu MỘT lần cho mỗi cú quét
 
 if sweepBuy
-    swBar  := bar_index
-    swExt  := low
-    swDir  := 1
-    mssLvl := lastSwHigh
+    swBar   := bar_index
+    swExt   := low
+    swDir   := 1
+    mssLvl  := lastSwHigh
+    mssDone := false
 if sweepSell
-    swBar  := bar_index
-    swExt  := high
-    swDir  := -1
-    mssLvl := lastSwLow
+    swBar   := bar_index
+    swExt   := high
+    swDir   := -1
+    mssLvl  := lastSwLow
+    mssDone := false
 
 if not na(swBar) and bar_index - swBar > sweepExpire
-    swDir := 0
+    swDir   := 0
+    mssDone := false
 
 plotshape(sweepBuy,  title = "Sweep (sell-side)", style = shape.triangleup,
      location = location.belowbar, color = color.new(color.aqua, 0), size = size.tiny, text = "SWEEP")
@@ -134,8 +138,12 @@ plotshape(sweepSell, title = "Sweep (buy-side)",  style = shape.triangledown,
      location = location.abovebar, color = color.new(color.orange, 0), size = size.tiny, text = "SWEEP")
 
 // ---------------- BƯỚC 4: MSS + Displacement ----------------
-mssBuy  = swDir ==  1 and not na(mssLvl) and high > mssLvl
-mssSell = swDir == -1 and not na(mssLvl) and low  < mssLvl
+// Chỉ nhận nến ĐẦU TIÊN phá cấu trúc. Không có cờ mssDone thì mọi nến sau đó vẫn nằm trên mốc
+// đều bị đánh dấu MSS, tạo ra một chuỗi nhãn chồng lên nhau và gây hiểu nhầm là có nhiều tín hiệu.
+mssBuy  = swDir ==  1 and not mssDone and not na(mssLvl) and high > mssLvl
+mssSell = swDir == -1 and not mssDone and not na(mssLvl) and low  < mssLvl
+if mssBuy or mssSell
+    mssDone := true
 
 legEnd = swDir == 1 ? ta.highest(high, math.max(bar_index - swBar + 1, 1))
      : swDir == -1 ? ta.lowest(low, math.max(bar_index - swBar + 1, 1)) : na
@@ -194,10 +202,19 @@ if fire
             sl = math.abs(entry - slRaw) >= minDist ? slRaw : (bull ? entry - minDist : entry + minDist)
             slDist = math.abs(entry - sl)
 
-            float tgt = bull ? (na(dHigh) ? lastSwHigh : dHigh) : (na(dLow) ? lastSwLow : dLow)
-            if not na(tgt) and slDist > 0
-                rr = math.abs(tgt - entry) / slDist
-                if rr >= minRR and rr <= maxRR
+            // BẮT BUỘC kiểm tra HƯỚNG của mục tiêu: phải nằm đúng phía trước mặt. Nếu chỉ dùng
+            // math.abs() thì khi PDH nằm THẤP hơn entry (giá đã vượt xa đỉnh ngày trước), chỉ báo
+            // vẫn nhận nó làm TP và sinh ra lệnh BUY có TP nằm dưới giá vào — vô lý.
+            float tgt = na
+            float bestRr = na
+            for t in array.from(bull ? dHigh : dLow, bull ? lastSwHigh : lastSwLow)
+                if not na(t) and slDist > 0 and (bull ? t > entry : t < entry)
+                    r = math.abs(t - entry) / slDist
+                    if r >= minRR and r <= maxRR and (na(bestRr) or r < bestRr)
+                        bestRr := r
+                        tgt    := t
+            if not na(tgt)
+                rr = bestRr
                     sigEntry := entry
                     sigSl    := sl
                     sigTp    := tgt
