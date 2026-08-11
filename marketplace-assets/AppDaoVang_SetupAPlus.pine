@@ -62,12 +62,23 @@ var float lastSwingLow  = na
 var int   lastSwingHighBar = na
 var int   lastSwingLowBar  = na
 
+// Lưu NHIỀU mốc swing gần đây để làm mục tiêu TP. Nếu chỉ giữ một mốc duy nhất, khi giá đã chạy
+// vượt qua nó thì không còn mục tiêu nào hợp lệ và chỉ báo im lặng — đây là lý do setup biến mất.
+var float[] swingHighs = array.new_float()
+var float[] swingLows  = array.new_float()
+
 if not na(ph)
     lastSwingHigh    := ph
     lastSwingHighBar := bar_index - lb
+    array.push(swingHighs, ph)
+    if array.size(swingHighs) > 12
+        array.shift(swingHighs)
 if not na(pl)
     lastSwingLow    := pl
     lastSwingLowBar  := bar_index - lb
+    array.push(swingLows, pl)
+    if array.size(swingLows) > 12
+        array.shift(swingLows)
 
 // ---------------- PDH / PDL ----------------
 pdh = request.security(syminfo.tickerid, "D", high[1], lookahead = barmerge.lookahead_off)
@@ -215,7 +226,17 @@ if chochBuy or chochSell
                 // ngày hôm trước), chỉ báo vẫn nhận nó làm TP — sinh ra lệnh BUY có TP nằm dưới giá vào.
                 float tgt = na
                 float bestRr = na
-                for t in array.from(bull ? pdh : pdl, bull ? lastSwingHigh : lastSwingLow)
+                // Gom TẤT CẢ mục tiêu khả dĩ: PDH/PDL + toàn bộ swing gần đây, rồi chọn mốc gần
+                // nhất đạt RR hợp lệ. Trước đây chỉ xét 2 mốc nên rất dễ rơi vào tình huống cả hai
+                // đều nằm sai phía → không có tín hiệu nào dù setup hoàn toàn hợp lệ.
+                targets = array.new_float()
+                array.push(targets, bull ? pdh : pdl)
+                pool = bull ? swingHighs : swingLows
+                for k = 0 to math.max(array.size(pool) - 1, 0)
+                    if array.size(pool) > 0
+                        array.push(targets, array.get(pool, k))
+                for k = 0 to array.size(targets) - 1
+                    t = array.get(targets, k)
                     if not na(t) and slDist > 0 and (bull ? t > entry : t < entry)
                         r = math.abs(t - entry) / slDist
                         if r >= minRR and r <= maxRR and (na(bestRr) or r < bestRr)

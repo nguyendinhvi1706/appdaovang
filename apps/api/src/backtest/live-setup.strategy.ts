@@ -164,6 +164,7 @@ type ModelOpts = {
   killzone: boolean;         // chỉ giao dịch trong London 07-10 / New York 12-15 UTC
   premiumDiscount: boolean;  // chỉ BUY ở nửa dưới, SELL ở nửa trên dealing range
   dailyBias: boolean;        // Daily phải đồng thuận với H4
+  displacement: boolean;     // cú đẩy sau quét phải mạnh ≥1.5×ATR (yêu cầu riêng của ICT)
 };
 
 /**
@@ -246,14 +247,16 @@ function coreSweepModel(window: Candle[], opts: ModelOpts): SetupDiagnosis {
   if (!pools.length) return no('Không tìm được vùng thanh khoản (PDH/PDL, Equal High/Low, swing)');
 
   // ---- Liquidity Sweep: thủng mốc rồi ĐÓNG CỬA trở lại ----
+  // Bắt đầu tìm từ n-3 chứ KHÔNG phải n-1: cú quét cần ít nhất vài nến sau nó để kịp phá cấu trúc.
+  // Trước đây tìm từ nến cuối nên luôn bắt được cú quét vừa xảy ra rồi tự loại vì "quá mới", trong
+  // khi một cú quét cũ hơn ngay bên dưới đã hoàn tất đủ chuỗi — đây là lý do setup gần như biến mất.
   let sweepIdx = -1, sweepExtreme = 0;
-  for (let i = n - 1; i >= Math.max(0, n - 24); i--) {
+  for (let i = n - 3; i >= Math.max(0, n - 24); i--) {
     const hit = pools.some((lv) => (bull ? m15[i].low < lv && m15[i].close > lv
                                          : m15[i].high > lv && m15[i].close < lv));
     if (hit) { sweepIdx = i; sweepExtreme = bull ? m15[i].low : m15[i].high; break; }
   }
   if (sweepIdx < 0) return no('Chưa có cú quét thanh khoản nào trong 24 nến gần nhất');
-  if (sweepIdx >= n - 2) return no('Cú quét vừa xảy ra — chờ thêm nến để xem có phá cấu trúc không');
 
   // ---- Phá cấu trúc (CHOCH ≡ MSS) ----
   const opposing = swings.filter((s) => s.index < sweepIdx && s.kind === (bull ? 'high' : 'low'));
@@ -265,13 +268,15 @@ function coreSweepModel(window: Candle[], opts: ModelOpts): SetupDiagnosis {
   }
   if (breakIdx < 0) return no(`Đã quét thanh khoản nhưng CHƯA phá cấu trúc (cần vượt ${breakLevel.toFixed(2)}) — cú quét mới chỉ là nhiễu`);
 
-  // ---- Displacement: cú đẩy phải đủ mạnh ----
-  const legEnd = bull
-    ? Math.max(...m15.slice(sweepIdx, breakIdx + 1).map((x) => x.high))
-    : Math.min(...m15.slice(sweepIdx, breakIdx + 1).map((x) => x.low));
-  const disp = Math.abs(legEnd - sweepExtreme);
-  if (disp < aRef * 1.5) {
-    return no(`Cú đẩy sau quét quá yếu (${disp.toFixed(2)} < ${(aRef * 1.5).toFixed(2)} = 1.5×ATR)`);
+  // ---- Displacement (chỉ ICT) — checklist Setup A+ của SMC KHÔNG yêu cầu điều này ----
+  if (opts.displacement) {
+    const legEnd = bull
+      ? Math.max(...m15.slice(sweepIdx, breakIdx + 1).map((x) => x.high))
+      : Math.min(...m15.slice(sweepIdx, breakIdx + 1).map((x) => x.low));
+    const disp = Math.abs(legEnd - sweepExtreme);
+    if (disp < aRef * 1.5) {
+      return no(`Cú đẩy sau quét quá yếu (${disp.toFixed(2)} < ${(aRef * 1.5).toFixed(2)} = 1.5×ATR)`);
+    }
   }
 
   // ---- Order Block = nến ngược chiều CUỐI CÙNG trước cú đẩy ----
@@ -331,12 +336,16 @@ function coreSweepModel(window: Candle[], opts: ModelOpts): SetupDiagnosis {
 
 /** SMC "Setup A+" — lõi chung, KHÔNG lọc giờ, KHÔNG lọc Premium/Discount, không cần Daily đồng thuận */
 export function diagnoseSmc(window: Candle[]): SetupDiagnosis {
-  return coreSweepModel(window, { killzone: false, premiumDiscount: false, dailyBias: false });
+  return coreSweepModel(window, {
+    killzone: false, premiumDiscount: false, dailyBias: false, displacement: false,
+  });
 }
 
-/** ICT — cùng lõi, nhưng BẬT cả ba bộ lọc. Đây là biến thể "chặt" của cùng một mô hình. */
+/** ICT — cùng lõi, nhưng BẬT cả bốn bộ lọc. Đây là biến thể "chặt" của cùng một mô hình. */
 export function diagnoseIct(window: Candle[]): SetupDiagnosis {
-  return coreSweepModel(window, { killzone: true, premiumDiscount: true, dailyBias: true });
+  return coreSweepModel(window, {
+    killzone: true, premiumDiscount: true, dailyBias: true, displacement: true,
+  });
 }
 
 export function decideIctSetup(window: Candle[]): LiveSetup | null {
