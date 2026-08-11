@@ -58,15 +58,25 @@ var float pA    = na       // đỉnh sóng
 var int   p0Bar = na
 var int   pABar = na
 
+// Trạng thái của SÓNG HIỆN TẠI. Phải khai báo TRƯỚC khối dò sóng bên dưới vì khối đó đặt lại chúng
+// mỗi khi sang sóng mới — Pine bắt buộc khai báo trước khi dùng.
+var bool inGp    = false   // giá đã hồi vào Golden Pocket chưa
+// Mỗi sóng chỉ được ra ĐÚNG MỘT tín hiệu. Không có cờ này thì điều kiện xác nhận (nhất là "phá cấu
+// trúc ngắn hạn") vẫn đúng ở hàng chục nến liên tiếp, khiến chỉ báo vẽ chồng hàng loạt nhãn lên
+// biểu đồ và che mất cả nến.
+var bool sigDone = false
+
 // Sóng tăng: điểm 0 là đáy, A là đỉnh sau đó
 if isBull
     if not na(pl)
         // đáy mới thấp hơn hoặc chưa có sóng → đặt lại gốc
         if na(p0) or pl < p0 or not na(pA)
-            p0    := pl
-            p0Bar := bar_index - lb
-            pA    := na
-            pABar := na
+            p0      := pl
+            p0Bar   := bar_index - lb
+            pA      := na
+            pABar   := na
+            inGp    := false
+            sigDone := false
     if not na(ph) and not na(p0) and ph > p0
         if na(pA) or ph > pA
             pA    := ph
@@ -75,10 +85,12 @@ if isBull
 if isBear
     if not na(ph)
         if na(p0) or ph > p0 or not na(pA)
-            p0    := ph
-            p0Bar := bar_index - lb
-            pA    := na
-            pABar := na
+            p0      := ph
+            p0Bar   := bar_index - lb
+            pA      := na
+            pABar   := na
+            inGp    := false
+            sigDone := false
     if not na(pl) and not na(p0) and pl < p0
         if na(pA) or pl < pA
             pA    := pl
@@ -118,13 +130,13 @@ touchedGp = validImpulse and not na(gpTop) and
      (isBull ? (low <= gpTop and low >= gpBot - atr * 0.3)
              : (high >= gpBot and high <= gpTop + atr * 0.3))
 
-var bool inGp = false
 if touchedGp
     inGp := true
 // Phá điểm 0 → sóng vô hiệu
 brokeOrigin = validImpulse and (isBull ? low < p0 : high > p0)
 if brokeOrigin
-    inGp := false
+    inGp    := false
+    sigDone := false
     p0   := na
     pA   := na
 
@@ -159,8 +171,10 @@ var float sigTp    = na
 var float sigRr    = na
 var int   sigDir   = 0
 
-fireBuy  = confirmed and isBull
-fireSell = confirmed and isBear
+fireBuy  = confirmed and isBull and not sigDone
+fireSell = confirmed and isBear and not sigDone
+if fireBuy or fireSell
+    sigDone := true
 
 if fireBuy or fireSell
     bull  = fireBuy
