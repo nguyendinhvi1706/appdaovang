@@ -24,6 +24,7 @@ grpC = "Xác nhận"
 confirmBars   = input.int(6, "Xác nhận phải xảy ra trong N nến gần nhất", minval = 1, group = grpC)
 needRejection = input.bool(true, "Chấp nhận nến từ chối mạnh", group = grpC)
 needBos       = input.bool(true, "Chấp nhận phá cấu trúc ngắn hạn", group = grpC)
+minBarsBetween = input.int(20, "Khoảng cách tối thiểu giữa 2 tín hiệu (nến)", minval = 0, group = grpC)
 
 grpR = "Rủi ro"
 bufferAtr = input.float(0.5, "Đệm SL ngoài điểm 0 = x ATR", step = 0.1, group = grpR)
@@ -160,8 +161,10 @@ bosBear = needBos and isBear and not na(microLevel) and low  < microLevel
 
 confirmed = inGp and validImpulse and ((rejBull or bosBull) or (rejBear or bosBear))
 
+// LƯU Ý: KHÔNG dùng location.absolute với chuỗi boolean — plotshape sẽ vẽ tại giá 0, kéo trục giá
+// giãn từ 0 tới giá hiện tại và làm toàn bộ nến bị nén phẳng thành một đường mỏng. Dùng belowbar.
 plotshape(touchedGp and not confirmed, title = "Chạm GP (chưa xác nhận)",
-     style = shape.circle, location = location.absolute, color = color.new(color.orange, 30),
+     style = shape.circle, location = location.belowbar, color = color.new(color.orange, 30),
      size = size.tiny)
 
 // ---------------- Tín hiệu ----------------
@@ -171,10 +174,17 @@ var float sigTp    = na
 var float sigRr    = na
 var int   sigDir   = 0
 
-fireBuy  = confirmed and isBull and not sigDone
-fireSell = confirmed and isBear and not sigDone
+// Khoảng nghỉ tối thiểu giữa hai tín hiệu. Sóng được đặt lại mỗi khi có đáy/đỉnh mới, nên nếu
+// không có khoảng nghỉ thì trong một đoạn giá răng cưa sẽ sinh ra hàng loạt tín hiệu sát nhau,
+// chồng nhãn lên nhau và che kín biểu đồ.
+var int lastSigBar = na
+cooldownOk = na(lastSigBar) or (bar_index - lastSigBar) >= minBarsBetween
+
+fireBuy  = confirmed and isBull and not sigDone and cooldownOk
+fireSell = confirmed and isBear and not sigDone and cooldownOk
 if fireBuy or fireSell
-    sigDone := true
+    sigDone    := true
+    lastSigBar := bar_index
 
 if fireBuy or fireSell
     bull  = fireBuy
