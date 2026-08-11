@@ -1,0 +1,164 @@
+//@version=5
+// =====================================================================
+//  AppDaoVang — Gold Context (Bối cảnh Vàng)
+//
+//  KHÁC HẲN các chỉ báo SMC/ICT/SK: chỉ báo này KHÔNG dự đoán hướng giá.
+//  Nó ĐO BỐI CẢNH — những thứ về vàng có thể đo được và kiểm chứng được:
+//
+//   1. Biến động hiện tại đang bất thường hay bình thường (ATR percentile)
+//   2. Giờ này vàng có thực sự chạy không (biên độ trung bình theo giờ)
+//   3. Đồng đô la đang xác nhận hay mâu thuẫn (tương quan XAU vs DXY)
+//   4. Với biến động hiện tại thì SL nên rộng bao nhiêu, lot bao nhiêu
+//
+//  Vì sao làm thế này: đặt SL cố định theo pip trong khi biến động thay đổi
+//  gấp 3 lần là nguyên nhân phổ biến khiến lệnh bị quét oan. Và giao dịch
+//  vàng lúc phiên Á lình xình khác hẳn lúc London-New York chồng lấn.
+//
+//  ⚠️ Chỉ báo này KHÔNG khẳng định sinh lời. Nó chỉ đảm bảo đo đúng thứ
+//     nó nói là đang đo. Việc dùng nó thế nào là quyết định của bạn.
+// =====================================================================
+indicator("AppDaoVang — Gold Context", overlay = true, max_lines_count = 100, max_labels_count = 50)
+
+// ---------------- Tham số ----------------
+grpV = "Biến động"
+atrLen      = input.int(14,  "ATR", minval = 2, group = grpV)
+rankLen     = input.int(500, "So sánh ATR với N nến gần nhất", minval = 50, group = grpV)
+slAtrMult   = input.float(1.5, "SL đề xuất = x ATR", step = 0.1, group = grpV)
+
+grpD = "Đồng đô la"
+useDxy   = input.bool(true, "Đo tương quan với đồng đô la", group = grpD)
+dxySym   = input.symbol("TVC:DXY", "Mã đồng đô la", group = grpD)
+corrLen  = input.int(50, "Cửa sổ tính tương quan (nến)", minval = 10, group = grpD)
+
+grpR = "Quản lý vốn"
+acctSize   = input.float(1000, "Số dư tài khoản ($)", minval = 1, group = grpR)
+riskPct    = input.float(1.0,  "% rủi ro mỗi lệnh", minval = 0.1, step = 0.1, group = grpR)
+pointValue = input.float(100,  "Giá trị 1 đơn vị giá cho 1 lot ($)", minval = 0.01, group = grpR,
+     tooltip = "XAUUSD chuẩn: 1 lot = 100 oz nên giá chạy 1$ = 100$/lot. Cặp FX chuẩn thường là 100000.")
+
+grpS = "Hiển thị"
+shadeSession = input.bool(true, "Tô nền theo phiên", group = grpS)
+showSlLines  = input.bool(true, "Vẽ khoảng SL đề xuất quanh giá", group = grpS)
+
+// ---------------- 1. Biến động: ATR và thứ hạng ----------------
+atr = ta.atr(atrLen)
+
+// Thứ hạng phần trăm: bao nhiêu % số nến gần đây có ATR THẤP HƠN hiện tại.
+// 90 = biến động đang cao bất thường, 10 = thị trường đang rất im.
+atrRank = ta.percentrank(atr, rankLen)
+
+volState = atrRank >= 80 ? "RẤT CAO" : atrRank >= 60 ? "Cao" :
+     atrRank >= 40 ? "Bình thường" : atrRank >= 20 ? "Thấp" : "RẤT THẤP"
+volColor = atrRank >= 80 ? color.red : atrRank >= 60 ? color.orange :
+     atrRank >= 40 ? color.gray : color.new(color.blue, 20)
+
+// ---------------- 2. Biên độ trung bình theo GIỜ ----------------
+// Vàng chạy rất khác nhau theo giờ. Giữ trung bình động cho từng giờ UTC (0-23),
+// rồi so giờ hiện tại với trung bình chung để biết "giờ này có đáng giao dịch không".
+h = hour(time, "UTC")
+barRange = high - low
+
+var float[] hourAvg = array.new_float(24, na)
+if barstate.isconfirmed
+    prev = array.get(hourAvg, h)
+    // trung bình động đơn giản, hệ số 0.05 ≈ trung bình 20 lần xuất hiện gần nhất của giờ đó
+    array.set(hourAvg, h, na(prev) ? barRange : prev * 0.95 + barRange * 0.05)
+
+float sumAll = 0.0
+int   cntAll = 0
+for i = 0 to 23
+    v = array.get(hourAvg, i)
+    if not na(v)
+        sumAll += v
+        cntAll += 1
+avgAll  = cntAll > 0 ? sumAll / cntAll : na
+thisHr  = array.get(hourAvg, h)
+hourRel = not na(thisHr) and not na(avgAll) and avgAll > 0 ? thisHr / avgAll * 100 : na
+
+// Phiên giao dịch (giờ UTC)
+inAsia   = h >= 0  and h < 7
+inLondon = h >= 7  and h < 12
+inOverlap= h >= 12 and h < 16     // London + New York cùng mở — thường sôi động nhất
+inNy     = h >= 16 and h < 21
+sessName = inAsia ? "Á" : inLondon ? "London" : inOverlap ? "London+NY (chồng lấn)" : inNy ? "New York" : "Ngoài phiên"
+
+bgcolor(shadeSession and inLondon  ? color.new(color.blue,   94) : na, title = "London")
+bgcolor(shadeSession and inOverlap ? color.new(color.orange, 90) : na, title = "London+NY")
+bgcolor(shadeSession and inNy      ? color.new(color.purple, 94) : na, title = "New York")
+
+// ---------------- 3. Tương quan với đồng đô la ----------------
+dxyClose = useDxy ? request.security(dxySym, timeframe.period, close, ignore_invalid_symbol = true) : na
+corr = useDxy and not na(dxyClose) ? ta.correlation(close, dxyClose, corrLen) : na
+
+// Vàng và đô la BÌNH THƯỜNG đi ngược nhau. Tương quan dương kéo dài là bối cảnh bất thường.
+corrState = na(corr) ? "không có dữ liệu" :
+     corr <= -0.5 ? "Nghịch mạnh (bình thường)" :
+     corr <= -0.2 ? "Nghịch nhẹ" :
+     corr <   0.2 ? "Không rõ ràng" :
+     corr <   0.5 ? "Thuận nhẹ (bất thường)" : "THUẬN MẠNH (rất bất thường)"
+corrColor = na(corr) ? color.gray :
+     corr <= -0.5 ? color.new(color.green, 20) :
+     corr <= -0.2 ? color.gray :
+     corr <   0.2 ? color.orange : color.red
+
+// ---------------- 4. SL đề xuất và khối lượng ----------------
+slDist = atr * slAtrMult
+riskMoney = acctSize * riskPct / 100
+lotSize = slDist > 0 and pointValue > 0 ? riskMoney / (slDist * pointValue) : na
+
+if showSlLines and barstate.islast and slDist > 0
+    line.new(bar_index - 30, close + slDist, bar_index + 10, close + slDist,
+         color = color.new(color.red, 55), style = line.style_dotted)
+    line.new(bar_index - 30, close - slDist, bar_index + 10, close - slDist,
+         color = color.new(color.red, 55), style = line.style_dotted)
+    label.new(bar_index + 10, close - slDist,
+         "SL đề xuất ±" + str.tostring(slDist, format.mintick),
+         style = label.style_label_left, color = color.new(color.red, 85),
+         textcolor = color.red, size = size.tiny)
+
+// ---------------- Bảng bối cảnh ----------------
+var table t = table.new(position.top_right, 2, 8, border_width = 1,
+     bgcolor = color.new(color.black, 20), frame_color = color.new(color.gray, 50), frame_width = 1)
+
+if barstate.islast
+    table.cell(t, 0, 0, "BỐI CẢNH VÀNG", text_color = color.white, text_size = size.small,
+         bgcolor = color.new(color.blue, 60))
+    table.cell(t, 1, 0, timeframe.period + " · " + str.tostring(h) + "h UTC",
+         text_color = color.white, text_size = size.small, bgcolor = color.new(color.blue, 60))
+
+    table.cell(t, 0, 1, "Biến động (ATR)", text_color = color.gray, text_size = size.small)
+    table.cell(t, 1, 1, volState + " · top " + str.tostring(math.round(atrRank)) + "%",
+         text_color = volColor, text_size = size.small)
+
+    table.cell(t, 0, 2, "ATR hiện tại", text_color = color.gray, text_size = size.small)
+    table.cell(t, 1, 2, str.tostring(atr, format.mintick), text_color = color.white, text_size = size.small)
+
+    table.cell(t, 0, 3, "Phiên", text_color = color.gray, text_size = size.small)
+    table.cell(t, 1, 3, sessName,
+         text_color = inOverlap ? color.orange : inAsia ? color.gray : color.white, text_size = size.small)
+
+    table.cell(t, 0, 4, "Giờ này so với TB", text_color = color.gray, text_size = size.small)
+    table.cell(t, 1, 4, na(hourRel) ? "đang thu thập..." : str.tostring(math.round(hourRel)) + "%",
+         text_color = na(hourRel) ? color.gray : hourRel >= 130 ? color.orange :
+              hourRel <= 70 ? color.new(color.blue, 20) : color.white, text_size = size.small)
+
+    table.cell(t, 0, 5, "Tương quan USD", text_color = color.gray, text_size = size.small)
+    table.cell(t, 1, 5, na(corr) ? corrState : corrState + " (" + str.tostring(corr, "#.##") + ")",
+         text_color = corrColor, text_size = size.small)
+
+    table.cell(t, 0, 6, "SL đề xuất", text_color = color.gray, text_size = size.small)
+    table.cell(t, 1, 6, "±" + str.tostring(slDist, format.mintick), text_color = color.white, text_size = size.small)
+
+    table.cell(t, 0, 7, "Lot cho " + str.tostring(riskPct) + "% rủi ro",
+         text_color = color.gray, text_size = size.small)
+    table.cell(t, 1, 7, na(lotSize) ? "-" : str.tostring(lotSize, "#.##"),
+         text_color = color.new(color.lime, 10), text_size = size.small)
+
+// ---------------- Cảnh báo bối cảnh bất thường ----------------
+// Không phải tín hiệu vào lệnh — chỉ là "đang có gì đó khác thường, để ý".
+alertcondition(ta.crossover(atrRank, 90),
+     title = "Biến động vọt lên bất thường", message = "XAUUSD: ATR vào nhóm 10% cao nhất")
+alertcondition(ta.crossunder(atrRank, 10),
+     title = "Thị trường đóng băng", message = "XAUUSD: ATR vào nhóm 10% thấp nhất")
+alertcondition(useDxy and not na(corr) and ta.crossover(corr, 0.3),
+     title = "Vàng và USD đảo sang cùng chiều", message = "XAUUSD vs USD: tương quan chuyển sang dương — bối cảnh bất thường")
