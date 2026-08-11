@@ -154,22 +154,46 @@ function previousDayLevels(c: Candle[]): { pdh: number; pdl: number } | null {
  *  7. SL dưới/trên điểm quét (không đặt sát FVG vì dễ bị quét)
  *  8. TP tại vùng thanh khoản kế tiếp theo cấu trúc, không theo số pip cố định
  */
-/** Kết quả chẩn đoán ICT: nếu không ra setup thì `step` cho biết BỊ CHẶN Ở BƯỚC NÀO.
- *  Cần thiết vì chuỗi điều kiện ICT rất dài — nếu chỉ báo "đứng ngoài" chung chung thì không phân
- *  biệt được "thuật toán đang lọc đúng" với "thuật toán chết, không bao giờ chạy tới cuối". */
-export type IctDiagnosis = { setup: LiveSetup | null; step: string };
 
-function ictInternal(window: Candle[]): IctDiagnosis {
-  const no = (step: string): IctDiagnosis => ({ setup: null, step });
+/** Kết quả chẩn đoán: nếu không ra setup thì `step` cho biết BỊ CHẶN Ở BƯỚC NÀO. */
+export type SetupDiagnosis = { setup: LiveSetup | null; step: string };
+export type IctDiagnosis = SetupDiagnosis;   // giữ tên cũ cho tương thích
+
+/** Bộ lọc tuỳ chọn — đây là ĐIỂM KHÁC BIỆT DUY NHẤT giữa SMC và ICT */
+type ModelOpts = {
+  killzone: boolean;         // chỉ giao dịch trong London 07-10 / New York 12-15 UTC
+  premiumDiscount: boolean;  // chỉ BUY ở nửa dưới, SELL ở nửa trên dealing range
+  dailyBias: boolean;        // Daily phải đồng thuận với H4
+};
+
+/**
+ * ============ LÕI CHUNG: Sweep → Break cấu trúc → Order Block + FVG ============
+ *
+ * SMC và ICT thực chất là CÙNG MỘT MÔ HÌNH (SMC vốn là bản rút gọn sinh ra từ ICT):
+ * quét thanh khoản → phá cấu trúc (CHOCH ≡ MSS) → vào lệnh tại dấu vết của cú đẩy.
+ *
+ * Vì vậy hai phương pháp dùng CHUNG lõi này, chỉ khác nhau ở BỘ LỌC. Làm vậy để việc so sánh
+ * chúng trở thành một THÍ NGHIỆM CÓ KIỂM SOÁT trả lời đúng một câu hỏi:
+ *
+ *     "Bộ lọc thời gian (Killzone) và vị trí (Premium/Discount, Daily bias) có thực sự
+ *      cải thiện kết quả, hay chỉ làm giảm số lệnh mà không tăng chất lượng?"
+ *
+ * Nếu để hai bên khác nhau cả cách vào lệnh, khi kết quả lệch nhau ta sẽ KHÔNG BIẾT là do bộ lọc
+ * hay do điểm vào — mất hết ý nghĩa so sánh.
+ */
+function coreSweepModel(window: Candle[], opts: ModelOpts): SetupDiagnosis {
+  const no = (step: string): SetupDiagnosis => ({ setup: null, step });
 
   if (window.length < 300) return no('Không đủ nến để dựng khung H4/Daily (cần ≥300 nến M15)');
   const m15 = window;
   const n = m15.length;
   const last = m15[n - 1];
   const spot = last.close;
-  const hourUtc = new Date(last.time * 1000).getUTCHours();
-  if (!inKillzone(last.time)) {
-    return no(`Ngoài Killzone — hiện ${hourUtc}h UTC, chỉ giao dịch London 07-10h hoặc New York 12-15h UTC`);
+
+  // ---- Bộ lọc 1: Killzone (chỉ ICT) ----
+  if (opts.killzone && !inKillzone(last.time)) {
+    const h = new Date(last.time * 1000).getUTCHours();
+    return no(`Ngoài Killzone — hiện ${h}h UTC, chỉ giao dịch London 07-10h hoặc New York 12-15h UTC`);
   }
 
   const aRef = atrOf(m15) ?? spot * 0.005;
@@ -177,35 +201,39 @@ function ictInternal(window: Candle[]): IctDiagnosis {
   const swings = detectSwings(m15);
   if (swings.length < 6) return no('Chưa đủ swing để đọc cấu trúc');
 
-  // ---- BƯỚC 1: Xu hướng Daily + H4 ----
+  // ---- Xu hướng H4 theo HH+HL / LL+LH (dùng CHUNG cho cả hai phương pháp) ----
   const h4 = aggregateBy(m15, 16);
-  const d1 = aggregateBy(m15, 96);
-  if (h4.length < 20 || d1.length < 3) return no('Chưa đủ nến H4/Daily');
+  if (h4.length < 20) return no('Chưa đủ nến H4');
+  const h4Sw = detectSwings(h4);
+  const highs = h4Sw.filter((s) => s.kind === 'high').slice(-2);
+  const lows = h4Sw.filter((s) => s.kind === 'low').slice(-2);
+  if (highs.length < 2 || lows.length < 2) return no('Chưa đủ swing H4 để xác định HH-HL');
+  const hh = highs[1].price > highs[0].price, hl = lows[1].price > lows[0].price;
+  const ll = lows[1].price < lows[0].price, lh = highs[1].price < highs[0].price;
+  const bull = hh && hl ? true : (ll && lh ? false : null);
+  if (bull == null) return no('Cấu trúc H4 không rõ ràng (không phải HH+HL cũng không phải LL+LH)');
 
-  const h4Struct = detectStructure(h4, detectSwings(h4));
-  const h4Ev = h4Struct[h4Struct.length - 1] ?? null;
-  const h4Closes = h4.map((x) => x.close);
-  const h4e20 = emaOf(h4Closes, 20), h4e50 = emaOf(h4Closes, 50);
-  const h4Bull = h4Ev
-    ? h4Ev.direction === 'bull'
-    : (h4e20 != null && h4e50 != null ? h4e20 >= h4e50 : null);
-  if (h4Bull == null) return no('Không xác định được xu hướng H4');
-
-  const dPrev = d1[d1.length - 2] ?? d1[d1.length - 1];
-  const dMid = (dPrev.high + dPrev.low) / 2;
-  const dailyBull = spot >= dMid;
-  if (h4Bull !== dailyBull) {
-    return no(`Daily và H4 mâu thuẫn — H4 ${h4Bull ? 'tăng' : 'giảm'} nhưng giá đang ${dailyBull ? 'trên' : 'dưới'} trung điểm ngày trước`);
+  // ---- Bộ lọc 2: Daily bias (chỉ ICT) ----
+  if (opts.dailyBias) {
+    const d1 = aggregateBy(m15, 96);
+    if (d1.length < 3) return no('Chưa đủ nến Daily');
+    const dPrev = d1[d1.length - 2] ?? d1[d1.length - 1];
+    const dMid = (dPrev.high + dPrev.low) / 2;
+    const dailyBull = spot >= dMid;
+    if (bull !== dailyBull) {
+      return no(`Daily và H4 mâu thuẫn — H4 ${bull ? 'tăng' : 'giảm'} nhưng giá đang ${dailyBull ? 'trên' : 'dưới'} trung điểm ngày trước`);
+    }
   }
-  const bull = h4Bull;
 
-  // ---- Premium / Discount ----
-  const dr = dealingRange(m15, swings);
-  if (!dr) return no('Chưa dựng được dealing range');
-  if (bull && spot >= dr.eq) return no('Xu hướng tăng nhưng giá đang ở nửa Premium — chỉ BUY ở nửa Discount');
-  if (!bull && spot <= dr.eq) return no('Xu hướng giảm nhưng giá đang ở nửa Discount — chỉ SELL ở nửa Premium');
+  // ---- Bộ lọc 3: Premium/Discount (chỉ ICT) ----
+  if (opts.premiumDiscount) {
+    const dr = dealingRange(m15, swings);
+    if (!dr) return no('Chưa dựng được dealing range');
+    if (bull && spot >= dr.eq) return no('Xu hướng tăng nhưng giá đang ở nửa Premium — chỉ BUY ở nửa Discount');
+    if (!bull && spot <= dr.eq) return no('Xu hướng giảm nhưng giá đang ở nửa Discount — chỉ SELL ở nửa Premium');
+  }
 
-  // ---- BƯỚC 2: Draw on Liquidity ----
+  // ---- Draw on Liquidity: PDH/PDL + Equal High/Low + swing gần đây ----
   const pd = previousDayLevels(m15);
   const eq = detectEqualLevels(m15, swings);
   const pools: number[] = [];
@@ -217,7 +245,7 @@ function ictInternal(window: Candle[]): IctDiagnosis {
   for (const s of swings.filter((x) => x.kind === (bull ? 'low' : 'high')).slice(-6)) pools.push(s.price);
   if (!pools.length) return no('Không tìm được vùng thanh khoản (PDH/PDL, Equal High/Low, swing)');
 
-  // ---- BƯỚC 3: Liquidity Sweep ----
+  // ---- Liquidity Sweep: thủng mốc rồi ĐÓNG CỬA trở lại ----
   let sweepIdx = -1, sweepExtreme = 0;
   for (let i = n - 1; i >= Math.max(0, n - 24); i--) {
     const hit = pools.some((lv) => (bull ? m15[i].low < lv && m15[i].close > lv
@@ -227,41 +255,55 @@ function ictInternal(window: Candle[]): IctDiagnosis {
   if (sweepIdx < 0) return no('Chưa có cú quét thanh khoản nào trong 24 nến gần nhất');
   if (sweepIdx >= n - 2) return no('Cú quét vừa xảy ra — chờ thêm nến để xem có phá cấu trúc không');
 
-  // ---- BƯỚC 4: MSS ----
+  // ---- Phá cấu trúc (CHOCH ≡ MSS) ----
   const opposing = swings.filter((s) => s.index < sweepIdx && s.kind === (bull ? 'high' : 'low'));
   if (!opposing.length) return no('Không có swing ngược chiều trước cú quét để làm mốc phá cấu trúc');
-  const mssLevel = opposing[opposing.length - 1].price;
-  let mssIdx = -1;
+  const breakLevel = opposing[opposing.length - 1].price;
+  let breakIdx = -1;
   for (let i = sweepIdx + 1; i < n; i++) {
-    if (bull ? m15[i].high > mssLevel : m15[i].low < mssLevel) { mssIdx = i; break; }
+    if (bull ? m15[i].high > breakLevel : m15[i].low < breakLevel) { breakIdx = i; break; }
   }
-  if (mssIdx < 0) return no(`Đã quét thanh khoản nhưng CHƯA phá cấu trúc (cần vượt ${mssLevel.toFixed(2)}) — cú quét mới chỉ là nhiễu`);
+  if (breakIdx < 0) return no(`Đã quét thanh khoản nhưng CHƯA phá cấu trúc (cần vượt ${breakLevel.toFixed(2)}) — cú quét mới chỉ là nhiễu`);
 
+  // ---- Displacement: cú đẩy phải đủ mạnh ----
   const legEnd = bull
-    ? Math.max(...m15.slice(sweepIdx, mssIdx + 1).map((x) => x.high))
-    : Math.min(...m15.slice(sweepIdx, mssIdx + 1).map((x) => x.low));
+    ? Math.max(...m15.slice(sweepIdx, breakIdx + 1).map((x) => x.high))
+    : Math.min(...m15.slice(sweepIdx, breakIdx + 1).map((x) => x.low));
   const disp = Math.abs(legEnd - sweepExtreme);
   if (disp < aRef * 1.5) {
-    return no(`Cú đẩy sau quét quá yếu (${disp.toFixed(2)} < ${(aRef * 1.5).toFixed(2)} = 1.5×ATR) — chưa phải displacement`);
+    return no(`Cú đẩy sau quét quá yếu (${disp.toFixed(2)} < ${(aRef * 1.5).toFixed(2)} = 1.5×ATR)`);
   }
 
-  // ---- BƯỚC 5: FVG trong cú đẩy ----
-  const fvg = findFreshFvg(m15, sweepIdx, Math.min(mssIdx + 2, n - 1), bull);
+  // ---- Order Block = nến ngược chiều CUỐI CÙNG trước cú đẩy ----
+  let obIdx = -1;
+  for (let j = breakIdx - 1; j >= sweepIdx; j--) {
+    const bearish = m15[j].close < m15[j].open;
+    if (bull ? bearish : !bearish) { obIdx = j; break; }
+  }
+  if (obIdx < 0) return no('Không tìm được Order Block trước cú đẩy');
+  const obTop = Math.max(m15[obIdx].open, m15[obIdx].close);
+  const obBottom = Math.min(m15[obIdx].open, m15[obIdx].close);
+
+  // ---- FVG sinh ra trong cú đẩy ----
+  const fvg = findFreshFvg(m15, sweepIdx, Math.min(breakIdx + 2, n - 1), bull);
   if (!fvg) return no('Cú đẩy không để lại FVG nào còn nguyên (hoặc đã bị giá lấp hết)');
 
-  // ---- BƯỚC 6: Entry tại CE của FVG ----
-  const entry = (fvg.top + fvg.bottom) / 2;
+  // ---- Hợp lưu: OB và FVG phải LIỀN KỀ (FVG nằm trên thân OB, không đè lên) ----
+  const gapBetween = bull ? fvg.bottom - obTop : obBottom - fvg.top;
+  if (gapBetween > aRef * 0.5) return no('Order Block và FVG cách nhau quá xa — không phải hợp lưu');
+
+  // ---- Entry tại rìa Order Block (vùng chiết khấu sâu nhất trong cụm) ----
+  const entry = bull ? obTop : obBottom;
   if (bull ? entry >= spot : entry <= spot) {
-    return no(`Giá đã lấp qua vùng vào lệnh (FVG ở ${entry.toFixed(2)}, giá hiện tại ${spot.toFixed(2)}) — lỡ nhịp, chờ setup mới`);
+    return no(`Giá đã hồi qua vùng vào lệnh (${entry.toFixed(2)} vs giá hiện tại ${spot.toFixed(2)}) — lỡ nhịp`);
   }
 
-  // ---- BƯỚC 7: SL ngoài điểm quét ----
-  const buffer = aRef * 0.5;
-  const sl = enforceMinStop(entry, bull ? sweepExtreme - buffer : sweepExtreme + buffer, bull, minSlDist);
+  // ---- SL ngoài điểm quét (không đặt sát Order Block) ----
+  const sl = enforceMinStop(entry, bull ? sweepExtreme - aRef * 0.5 : sweepExtreme + aRef * 0.5, bull, minSlDist);
   const slDist = Math.abs(entry - sl);
   if (slDist <= 0) return no('Khoảng Stop Loss không hợp lệ');
 
-  // ---- BƯỚC 8: TP tại thanh khoản kế tiếp ----
+  // ---- TP tại thanh khoản đối diện, PHẢI đúng hướng ----
   const targets: number[] = [];
   if (pd) targets.push(bull ? pd.pdh : pd.pdl);
   for (const e of eq) {
@@ -270,11 +312,10 @@ function ictInternal(window: Candle[]): IctDiagnosis {
   }
   for (const s of swings.filter((x) => x.kind === (bull ? 'high' : 'low')).slice(-8)) targets.push(s.price);
 
-  const minRR = 1.5, maxRR = 8;
   const valid = targets
     .filter((t) => (bull ? t > entry : t < entry))
     .map((t) => ({ price: t, rr: Math.abs(t - entry) / slDist }))
-    .filter((t) => t.rr >= minRR && t.rr <= maxRR)
+    .filter((t) => t.rr >= 1.5 && t.rr <= 8)
     .sort((a, b) => a.rr - b.rr);
   if (!valid.length) return no('Không có vùng thanh khoản nào cho RR hợp lý 1:1.5 - 1:8');
 
@@ -288,35 +329,31 @@ function ictInternal(window: Candle[]): IctDiagnosis {
   };
 }
 
-/**
- * ICT — quy trình 8 bước: Daily+H4 bias → Draw on Liquidity (PDH/PDL, Equal High/Low)
- * → Liquidity Sweep → MSS → FVG trong cú đẩy → Entry tại CE → SL ngoài điểm quét
- * → TP tại thanh khoản kế tiếp.
- */
+/** SMC "Setup A+" — lõi chung, KHÔNG lọc giờ, KHÔNG lọc Premium/Discount, không cần Daily đồng thuận */
+export function diagnoseSmc(window: Candle[]): SetupDiagnosis {
+  return coreSweepModel(window, { killzone: false, premiumDiscount: false, dailyBias: false });
+}
+
+/** ICT — cùng lõi, nhưng BẬT cả ba bộ lọc. Đây là biến thể "chặt" của cùng một mô hình. */
+export function diagnoseIct(window: Candle[]): SetupDiagnosis {
+  return coreSweepModel(window, { killzone: true, premiumDiscount: true, dailyBias: true });
+}
+
 export function decideIctSetup(window: Candle[]): LiveSetup | null {
-  return ictInternal(window).setup;
-}
-
-/** Như decideIctSetup nhưng kèm lý do bị chặn — dùng để hiển thị cho người dùng biết thuật toán
- *  đang dừng ở bước nào, thay vì chỉ báo "đứng ngoài" không rõ nguyên nhân. */
-export function diagnoseIct(window: Candle[]): IctDiagnosis {
-  return ictInternal(window);
+  return diagnoseIct(window).setup;
 }
 
 /**
- * SMC / SK System — trả về setup (entry/SL/TP/RR) hoặc null nếu "đứng ngoài".
- * @param window nến M15 đã đóng, tính đến thời điểm ra quyết định (nến cuối = hiện tại)
+ * SMC / SK System — trả về setup hoặc null nếu "đứng ngoài".
  */
 export function decideLiveSetup(window: Candle[], method: 'SMC' | 'SK'): LiveSetup | null {
+  if (method === 'SMC') return diagnoseSmc(window).setup;
   if (window.length < 300) return null;
   const m15 = window;
   const spot = m15[m15.length - 1].close;
   const aRef = atrOf(m15) ?? spot * 0.005;
   const minSlDist = Math.max(aRef * 1.5, spot * 0.001);
-  const m15Swings = detectSwings(m15);
-
-  if (method === 'SK') return decideSkGoldenPocket(m15, aRef, minSlDist, spot, m15Swings);
-  return decideSmcAPlus(m15, aRef, minSlDist, spot, m15Swings);
+  return decideSkGoldenPocket(m15, aRef, minSlDist, spot, detectSwings(m15));
 }
 
 /**
@@ -444,106 +481,3 @@ function decideSkGoldenPocket(
  *  - Entry chỉ đặt khi OB và FVG CHỒNG LÊN NHAU (hợp lưu) — đây là điều kiện "A+".
  *  - SL đặt dưới ĐÁY CÚ QUÉT, không phải sát rìa OB (checklist cảnh báo sát OB rất dễ bị quét).
  */
-function decideSmcAPlus(
-  m15: Candle[], aRef: number, minSlDist: number, spot: number, swings: Swing[],
-): LiveSetup | null {
-  const n = m15.length;
-  if (n < 300) return null;
-
-  // ---- BƯỚC 1: Xu hướng H4 theo cấu trúc HH+HL (tăng) hoặc LL+LH (giảm) ----
-  const h4 = aggregateBy(m15, 16);
-  if (h4.length < 20) return null;
-  const h4Sw = detectSwings(h4);
-  const highs = h4Sw.filter((s) => s.kind === 'high').slice(-2);
-  const lows = h4Sw.filter((s) => s.kind === 'low').slice(-2);
-  if (highs.length < 2 || lows.length < 2) return null;
-  const hh = highs[1].price > highs[0].price, hl = lows[1].price > lows[0].price;
-  const ll = lows[1].price < lows[0].price, lh = highs[1].price < highs[0].price;
-  const bull = hh && hl ? true : (ll && lh ? false : null);
-  if (bull == null) return null; // cấu trúc H4 không rõ ràng → đứng ngoài
-
-  // ---- BƯỚC 2: Liquidity — Equal Low/High + PDL/PDH + Swing Low/High ----
-  const pd = previousDayLevels(m15);
-  const eq = detectEqualLevels(m15, swings);
-  const pools: number[] = [];
-  if (pd) pools.push(bull ? pd.pdl : pd.pdh);
-  for (const e of eq) {
-    if (bull && e.kind === 'EQL') pools.push(e.price);
-    if (!bull && e.kind === 'EQH') pools.push(e.price);
-  }
-  for (const s of swings.filter((x) => x.kind === (bull ? 'low' : 'high')).slice(-6)) pools.push(s.price);
-  if (!pools.length) return null;
-
-  // ---- BƯỚC 3: Liquidity Sweep — đâm thủng mốc rồi ĐÓNG CỬA trở lại ----
-  let sweepIdx = -1, sweepExtreme = 0;
-  for (let i = n - 1; i >= Math.max(0, n - 24); i--) {
-    const hit = pools.some((lv) => (bull ? m15[i].low < lv && m15[i].close > lv
-                                         : m15[i].high > lv && m15[i].close < lv));
-    if (hit) { sweepIdx = i; sweepExtreme = bull ? m15[i].low : m15[i].high; break; }
-  }
-  if (sweepIdx < 0 || sweepIdx >= n - 2) return null;
-
-  // ---- BƯỚC 4: CHOCH — phá đỉnh (Buy) / đáy (Sell) gần nhất trước cú quét ----
-  const opposing = swings.filter((s) => s.index < sweepIdx && s.kind === (bull ? 'high' : 'low'));
-  if (!opposing.length) return null;
-  const chochLevel = opposing[opposing.length - 1].price;
-  let breakIdx = -1;
-  for (let i = sweepIdx + 1; i < n; i++) {
-    if (bull ? m15[i].high > chochLevel : m15[i].low < chochLevel) { breakIdx = i; break; }
-  }
-  if (breakIdx < 0) return null; // chưa phá cấu trúc → KHÔNG vào lệnh
-
-  // ---- BƯỚC 5: Order Block = nến ngược chiều CUỐI CÙNG ngay trước cú đẩy phá cấu trúc ----
-  let obIdx = -1;
-  for (let j = breakIdx - 1; j >= sweepIdx; j--) {
-    const bearish = m15[j].close < m15[j].open;
-    if (bull ? bearish : !bearish) { obIdx = j; break; }
-  }
-  if (obIdx < 0) return null;
-  const obTop = Math.max(m15[obIdx].open, m15[obIdx].close);
-  const obBottom = Math.min(m15[obIdx].open, m15[obIdx].close);
-
-  // ---- BƯỚC 6: FVG sinh ra trong cú đẩy ----
-  const fvg = findFreshFvg(m15, sweepIdx, Math.min(breakIdx + 2, n - 1), bull);
-  if (!fvg) return null;
-
-  // ---- BƯỚC 7-8: Hợp lưu Order Block + FVG ----
-  // Lưu ý hình học: trong một cú đẩy sạch, FVG luôn nằm NGAY TRÊN thân nến Order Block (với lệnh
-  // Buy) chứ không đè lên nó — nên nếu bắt buộc hai vùng phải CHỒNG nhau thì điều kiện gần như
-  // không bao giờ thoả. "Hợp lưu" ở đây hiểu đúng là hai vùng LIỀN KỀ nhau, tạo thành một vùng cầu
-  // (hoặc cung) liên tục mà giá phải đi xuyên qua khi hồi về.
-  const gapBetween = bull ? fvg.bottom - obTop : obBottom - fvg.top;
-  if (gapBetween > aRef * 0.5) return null; // hai vùng cách xa nhau → không phải hợp lưu A+
-
-  // Chờ pullback về Order Block (vùng chiết khấu sâu nhất trong cụm hợp lưu)
-  const entry = bull ? obTop : obBottom;
-  if (bull ? entry >= spot : entry <= spot) return null; // giá đã hồi qua vùng rồi
-
-  // ---- BƯỚC 9: SL dưới ĐÁY CÚ QUÉT (không đặt sát Order Block) ----
-  const buffer = aRef * 0.5;
-  const sl = enforceMinStop(entry, bull ? sweepExtreme - buffer : sweepExtreme + buffer, bull, minSlDist);
-  const slDist = Math.abs(entry - sl);
-  if (slDist <= 0) return null;
-
-  // ---- BƯỚC 10: TP tại Buy-side / Sell-side Liquidity ----
-  const targets: number[] = [];
-  if (pd) targets.push(bull ? pd.pdh : pd.pdl);
-  for (const e of eq) {
-    if (bull && e.kind === 'EQH') targets.push(e.price);
-    if (!bull && e.kind === 'EQL') targets.push(e.price);
-  }
-  for (const s of swings.filter((x) => x.kind === (bull ? 'high' : 'low')).slice(-8)) targets.push(s.price);
-
-  const valid = targets
-    .filter((t) => (bull ? t > entry : t < entry))
-    .map((t) => ({ price: t, rr: Math.abs(t - entry) / slDist }))
-    .filter((t) => t.rr >= 1.5 && t.rr <= 8)
-    .sort((a, b) => a.rr - b.rr);
-  if (!valid.length) return null;
-
-  return {
-    direction: bull ? 'BUY' : 'SELL',
-    entry, sl, tp: valid[0].price,
-    rr: +(Math.abs(valid[0].price - entry) / slDist).toFixed(2),
-  };
-}

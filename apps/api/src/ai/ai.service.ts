@@ -6,7 +6,7 @@ import { TelegramService } from '../telegram/telegram.service';
 import { atr, Candle, ema, rsi, swingLevels } from './indicators';
 import { detectStructure, detectSwings, Swing } from '../smc/smc.engine';
 // Dùng chung hàm với Backtest — bảo đảm logic chạy thật ĐÚNG BẰNG logic đã được đo lường
-import { decideLiveSetup, diagnoseIct } from '../backtest/live-setup.strategy';
+import { decideLiveSetup, diagnoseIct, diagnoseSmc } from '../backtest/live-setup.strategy';
 
 export type ChatMessage = { role: 'user' | 'assistant'; content: string };
 
@@ -557,17 +557,11 @@ export class AiService implements OnModuleInit {
       // ============ SMC "Setup A+": Sweep → CHOCH → Order Block + FVG hợp lưu ============
       // Dùng LẠI ĐÚNG hàm đã chạy backtest (decideLiveSetup) thay vì công thức riêng — nếu không,
       // Backtest và Setup lệnh lại chạy hai bộ luật khác nhau và mọi con số đo được đều vô nghĩa.
-      const smcRaw = decideLiveSetup(h1, 'SMC');
+      const smcDiag = diagnoseSmc(h1);
+      const smcRaw = smcDiag.setup;
       if (!smcRaw) {
-        return {
-          noTrade: true,
-          reason:
-            'Chưa đủ điều kiện Setup A+: cần đủ chuỗi (1) cấu trúc H4 rõ ràng HH+HL hoặc LL+LH, ' +
-            '(2) có cú quét thanh khoản vào Equal Low/High, PDL/PDH hoặc swing cũ, ' +
-            '(3) sau đó phá cấu trúc CHOCH, (4) có Order Block là nến ngược chiều cuối trước cú đẩy, ' +
-            '(5) có FVG trong cú đẩy và CHỒNG LÊN Order Block, (6) giá chưa hồi qua vùng hợp lưu, ' +
-            'và (7) có mục tiêu thanh khoản cho RR 1:1.5-1:5. Đứng ngoài chờ setup đủ điều kiện.',
-        };
+        // Báo rõ dừng ở bước nào, giống ICT — để phân biệt "đang lọc đúng" với "thuật toán hỏng".
+        return { noTrade: true, reason: `Chưa đủ điều kiện Setup A+ — dừng ở bước: ${smcDiag.step}.` };
       }
       if (smcRaw.direction !== direction) {
         return {
