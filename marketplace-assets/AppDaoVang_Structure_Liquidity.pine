@@ -1,0 +1,223 @@
+//@version=5
+// =====================================================================
+//  AppDaoVang — BOS / CHOCH / Liquidity (BSL & SSL)
+//
+//  Chỉ báo VẼ VÀ ĐÁNH DẤU, không sinh tín hiệu vào lệnh.
+//  Nó chỉ hiển thị những gì ĐANG CÓ trên biểu đồ:
+//
+//   • BOS   (Break of Structure)  — phá cấu trúc THUẬN chiều xu hướng hiện tại
+//   • CHOCH (Change of Character) — phá cấu trúc NGƯỢC chiều, dấu hiệu đổi xu hướng
+//   • BSL   (Buy-side Liquidity)  — đỉnh cũ, nơi lệnh cắt lỗ của phe BÁN nằm phía trên
+//   • SSL   (Sell-side Liquidity) — đáy cũ, nơi lệnh cắt lỗ của phe MUA nằm phía dưới
+//   • EQH / EQL — đỉnh/đáy bằng nhau, vùng thanh khoản đậm đặc hơn
+//   • Đánh dấu × khi một vùng thanh khoản ĐÃ BỊ QUÉT
+//
+//  Phân biệt BOS và CHOCH là điểm mà nhiều chỉ báo làm sai: cả hai đều là
+//  "phá đỉnh/đáy", khác nhau ở chỗ nó THUẬN hay NGƯỢC xu hướng đang có.
+// =====================================================================
+indicator("AppDaoVang — BOS / CHOCH / Liquidity", overlay = true,
+     max_lines_count = 500, max_labels_count = 500)
+
+// ---------------- Tham số ----------------
+grpS = "Cấu trúc"
+lb        = input.int(3, "Số nến 2 bên xác nhận swing", minval = 1, maxval = 20, group = grpS,
+     tooltip = "Càng lớn càng bắt cấu trúc lớn, bỏ qua nhiễu nhỏ")
+useClose  = input.bool(true, "Xác nhận phá bằng giá ĐÓNG CỬA", group = grpS,
+     tooltip = "Bật: cần nến đóng cửa vượt mốc (chặt chẽ hơn). Tắt: chỉ cần râu nến chạm.")
+showBos   = input.bool(true, "Hiện BOS",   group = grpS)
+showChoch = input.bool(true, "Hiện CHOCH", group = grpS)
+
+grpL = "Thanh khoản"
+showLiq   = input.bool(true, "Vẽ BSL / SSL", group = grpL)
+maxLiq    = input.int(6, "Số mức thanh khoản giữ lại mỗi bên", minval = 1, maxval = 20, group = grpL)
+showSwept = input.bool(true, "Giữ lại mức đã bị quét (đánh dấu ×)", group = grpL)
+eqTolAtr  = input.float(0.15, "Dung sai Equal High/Low = x ATR", step = 0.05, minval = 0.01, group = grpL)
+
+grpC = "Màu"
+cBull  = input.color(color.new(#26a69a, 0),  "Tăng / SSL", group = grpC)
+cBear  = input.color(color.new(#ef5350, 0),  "Giảm / BSL", group = grpC)
+cChoch = input.color(color.new(#ff9800, 0),  "CHOCH",      group = grpC)
+cSwept = input.color(color.new(#787b86, 40), "Đã bị quét", group = grpC)
+
+atr = ta.atr(14)
+eqTol = atr * eqTolAtr
+
+// ---------------- Swing ----------------
+ph = ta.pivothigh(high, lb, lb)
+pl = ta.pivotlow(low,  lb, lb)
+
+// ---------------- Trạng thái cấu trúc ----------------
+var float lastHigh    = na
+var int   lastHighBar = na
+var float lastLow     = na
+var int   lastLowBar  = na
+var int   trend       = 0      // 1 = tăng, -1 = giảm, 0 = chưa xác định
+// Mỗi mốc chỉ được đánh dấu phá MỘT lần. Không có cờ này thì mọi nến sau đó còn nằm trên mốc
+// đều bị đánh dấu, tạo chuỗi nhãn chồng lên nhau che kín biểu đồ.
+var bool  highBroken  = true
+var bool  lowBroken   = true
+
+// ---------------- Thanh khoản: mảng lưu các mức chưa bị quét ----------------
+var float[] bslPrice = array.new_float()   // đỉnh cũ (Buy-side)
+var int[]   bslBar   = array.new_int()
+var line[]  bslLine  = array.new_line()
+var label[] bslLabel = array.new_label()
+
+var float[] sslPrice = array.new_float()   // đáy cũ (Sell-side)
+var int[]   sslBar    = array.new_int()
+var line[]  sslLine   = array.new_line()
+var label[] sslLabel  = array.new_label()
+
+// Xoá mức cũ nhất khi vượt quá số lượng cho phép
+f_trim(float[] prices, int[] bars, line[] lines, label[] labels, int maxN) =>
+    while array.size(prices) > maxN
+        ln = array.shift(lines)
+        lb2 = array.shift(labels)
+        line.delete(ln)
+        label.delete(lb2)
+        array.shift(prices)
+        array.shift(bars)
+
+// ---------------- Ghi nhận swing mới ----------------
+if not na(ph)
+    lastHigh    := ph
+    lastHighBar := bar_index - lb
+    highBroken  := false
+
+    if showLiq
+        // Kiểm tra có tạo thành Equal High với một mức đang có không
+        isEq = false
+        if array.size(bslPrice) > 0
+            for i = 0 to array.size(bslPrice) - 1
+                if math.abs(array.get(bslPrice, i) - ph) <= eqTol
+                    isEq := true
+                    // nâng cấp nhãn cũ thành EQH
+                    label.set_text(array.get(bslLabel, i), "EQH")
+                    label.set_textcolor(array.get(bslLabel, i), cBear)
+                    line.set_width(array.get(bslLine, i), 2)
+                    break
+
+        ln = line.new(bar_index - lb, ph, bar_index, ph, color = cBear,
+             style = line.style_dotted, width = 1, extend = extend.right)
+        lbl = label.new(bar_index, ph, isEq ? "EQH" : "BSL", style = label.style_label_left,
+             color = color.new(cBear, 90), textcolor = cBear, size = size.tiny)
+        array.push(bslPrice, ph)
+        array.push(bslBar, bar_index - lb)
+        array.push(bslLine, ln)
+        array.push(bslLabel, lbl)
+        f_trim(bslPrice, bslBar, bslLine, bslLabel, maxLiq)
+
+if not na(pl)
+    lastLow    := pl
+    lastLowBar := bar_index - lb
+    lowBroken  := false
+
+    if showLiq
+        isEq = false
+        if array.size(sslPrice) > 0
+            for i = 0 to array.size(sslPrice) - 1
+                if math.abs(array.get(sslPrice, i) - pl) <= eqTol
+                    isEq := true
+                    label.set_text(array.get(sslLabel, i), "EQL")
+                    label.set_textcolor(array.get(sslLabel, i), cBull)
+                    line.set_width(array.get(sslLine, i), 2)
+                    break
+
+        ln = line.new(bar_index - lb, pl, bar_index, pl, color = cBull,
+             style = line.style_dotted, width = 1, extend = extend.right)
+        lbl = label.new(bar_index, pl, isEq ? "EQL" : "SSL", style = label.style_label_left,
+             color = color.new(cBull, 90), textcolor = cBull, size = size.tiny)
+        array.push(sslPrice, pl)
+        array.push(sslBar, bar_index - lb)
+        array.push(sslLine, ln)
+        array.push(sslLabel, lbl)
+        f_trim(sslPrice, sslBar, sslLine, sslLabel, maxLiq)
+
+// ---------------- Quét thanh khoản ----------------
+// Một mức bị coi là ĐÃ QUÉT khi giá vượt qua nó. Dừng kéo dài đường, đổi màu xám, thêm dấu ×.
+if showLiq and array.size(bslPrice) > 0
+    for i = array.size(bslPrice) - 1 to 0
+        p = array.get(bslPrice, i)
+        if high > p
+            ln = array.get(bslLine, i)
+            lbl = array.get(bslLabel, i)
+            line.set_extend(ln, extend.none)
+            line.set_x2(ln, bar_index)
+            line.set_color(ln, cSwept)
+            line.set_style(ln, line.style_solid)
+            label.set_text(lbl, "× " + label.get_text(lbl))
+            label.set_textcolor(lbl, cSwept)
+            label.set_color(lbl, color.new(cSwept, 92))
+            if not showSwept
+                line.delete(ln)
+                label.delete(lbl)
+            array.remove(bslPrice, i)
+            array.remove(bslBar, i)
+            array.remove(bslLine, i)
+            array.remove(bslLabel, i)
+
+if showLiq and array.size(sslPrice) > 0
+    for i = array.size(sslPrice) - 1 to 0
+        p = array.get(sslPrice, i)
+        if low < p
+            ln = array.get(sslLine, i)
+            lbl = array.get(sslLabel, i)
+            line.set_extend(ln, extend.none)
+            line.set_x2(ln, bar_index)
+            line.set_color(ln, cSwept)
+            line.set_style(ln, line.style_solid)
+            label.set_text(lbl, "× " + label.get_text(lbl))
+            label.set_textcolor(lbl, cSwept)
+            label.set_color(lbl, color.new(cSwept, 92))
+            if not showSwept
+                line.delete(ln)
+                label.delete(lbl)
+            array.remove(sslPrice, i)
+            array.remove(sslBar, i)
+            array.remove(sslLine, i)
+            array.remove(sslLabel, i)
+
+// ---------------- BOS / CHOCH ----------------
+// Phân biệt: phá THUẬN xu hướng đang có = BOS, phá NGƯỢC = CHOCH (đổi tính chất thị trường).
+brokeHigh = not na(lastHigh) and not highBroken and (useClose ? close > lastHigh : high > lastHigh)
+brokeLow  = not na(lastLow)  and not lowBroken  and (useClose ? close < lastLow  : low  < lastLow)
+
+if brokeHigh
+    isChoch = trend == -1          // đang giảm mà phá đỉnh → đổi tính chất
+    highBroken := true
+    if (isChoch and showChoch) or (not isChoch and showBos)
+        line.new(lastHighBar, lastHigh, bar_index, lastHigh,
+             color = isChoch ? cChoch : cBull, style = line.style_dashed, width = 2)
+        label.new(math.round((lastHighBar + bar_index) / 2), lastHigh,
+             isChoch ? "CHOCH ↑" : "BOS ↑", style = label.style_label_down,
+             color = color.new(isChoch ? cChoch : cBull, 80),
+             textcolor = isChoch ? cChoch : cBull, size = size.small)
+    trend := 1
+
+if brokeLow
+    isChoch = trend == 1
+    lowBroken := true
+    if (isChoch and showChoch) or (not isChoch and showBos)
+        line.new(lastLowBar, lastLow, bar_index, lastLow,
+             color = isChoch ? cChoch : cBear, style = line.style_dashed, width = 2)
+        label.new(math.round((lastLowBar + bar_index) / 2), lastLow,
+             isChoch ? "CHOCH ↓" : "BOS ↓", style = label.style_label_up,
+             color = color.new(isChoch ? cChoch : cBear, 80),
+             textcolor = isChoch ? cChoch : cBear, size = size.small)
+    trend := -1
+
+// ---------------- Bảng trạng thái ----------------
+var table t = table.new(position.bottom_right, 2, 3, border_width = 1,
+     bgcolor = color.new(color.black, 25), frame_color = color.new(color.gray, 60), frame_width = 1)
+if barstate.islast
+    table.cell(t, 0, 0, "Xu hướng cấu trúc", text_color = color.gray, text_size = size.small)
+    table.cell(t, 1, 0, trend == 1 ? "TĂNG" : trend == -1 ? "GIẢM" : "chưa rõ",
+         text_color = trend == 1 ? cBull : trend == -1 ? cBear : color.gray, text_size = size.small)
+    table.cell(t, 0, 1, "BSL chưa quét", text_color = color.gray, text_size = size.small)
+    table.cell(t, 1, 1, str.tostring(array.size(bslPrice)), text_color = cBear, text_size = size.small)
+    table.cell(t, 0, 2, "SSL chưa quét", text_color = color.gray, text_size = size.small)
+    table.cell(t, 1, 2, str.tostring(array.size(sslPrice)), text_color = cBull, text_size = size.small)
+
+// ---------------- Cảnh báo ----------------
+alertcondition(brokeHigh, title = "Phá đỉnh (BOS/CHOCH ↑)", message = "Cấu trúc: phá đỉnh")
+alertcondition(brokeLow,  title = "Phá đáy (BOS/CHOCH ↓)",  message = "Cấu trúc: phá đáy")
