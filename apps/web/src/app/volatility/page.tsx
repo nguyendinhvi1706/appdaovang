@@ -22,8 +22,28 @@ const fmt = (x: number | null | undefined, d = 2) => (x == null ? '—' : x.toLo
 const pips = (x: number | null, ps: number) => (x == null ? '' : `${Math.round(x / ps)} pips`);
 
 function TodayGauge({ v }: { v: Vol }) {
-  const { low, high, projUp, projDown } = v.today;
+  const { low, high, projUp, projDown, pctOfAdr } = v.today;
   if (low == null || high == null || projUp == null || projDown == null) return null;
+  if ((pctOfAdr ?? 0) >= 100) {
+    // Đã chạy hết (hoặc vượt) biên độ ngày trung bình → "vùng kỳ vọng" không còn ý nghĩa
+    const pos = (x: number) => `${((x - low) / (high - low || 1)) * 100}%`;
+    return (
+      <div className="mt-4">
+        <div className="relative h-9">
+          <div className="absolute inset-x-0 top-2.5 h-4 rounded bg-red-400/60" />
+          <div className="absolute top-0 h-9 w-0.5 bg-white" style={{ left: pos(v.price) }} />
+        </div>
+        <div className="flex justify-between text-[11px] text-gray-400 tabular-nums mt-1">
+          <span>Đáy hôm nay<br /><b className="text-gray-200">{fmt(low)}</b></span>
+          <span className="text-center">Giá<br /><b className="text-white">{fmt(v.price)}</b></span>
+          <span className="text-right">Đỉnh hôm nay<br /><b className="text-gray-200">{fmt(high)}</b></span>
+        </div>
+        <p className="text-xs text-red-300 mt-2">
+          Hôm nay giá đã chạy {pctOfAdr}% biên độ ngày trung bình (ADR {fmt(v.adr14)}$). Ngày chạy vượt ADR thường là ngày có tin hoặc phá vỡ mạnh — giá dễ giật hai đầu, nên giảm khối lượng và nới SL.
+        </p>
+      </div>
+    );
+  }
   const min = Math.min(projDown, low), max = Math.max(projUp, high);
   const pos = (x: number) => `${((x - min) / (max - min || 1)) * 100}%`;
   return (
@@ -104,6 +124,9 @@ export default function VolatilityPage() {
                 </div>
               </div>
               <p className="text-sm text-gray-300 mt-3">{v.regime.note}</p>
+              {(v.today.pctOfAdr ?? 0) >= 100 && v.regime.label !== 'CAO' && (
+                <p className="text-sm text-red-300 mt-1">Riêng hôm nay biên độ đã vượt mức trung bình ngày ({v.today.pctOfAdr}% ADR).</p>
+              )}
               <TodayGauge v={v} />
             </div>
 
