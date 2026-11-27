@@ -31,6 +31,12 @@ export class MarketController {
     return this.svc.diagnoseCandles(symbol, iv);
   }
 
+  /** Bảng biến động: biên độ theo phiên Á/Âu/Mỹ, theo giờ (giờ VN), ADR, trạng thái biến động */
+  @Get('volatility/:symbol')
+  volatility(@Param('symbol') symbol: string) {
+    return this.svc.volatility(symbol);
+  }
+
   @Get('news')
   news() {
     return this.svc.news();

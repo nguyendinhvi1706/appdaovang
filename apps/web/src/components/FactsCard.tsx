@@ -54,22 +54,33 @@ export default function FactsCard({ f, verified, issues, model }: { f: Facts; ve
         </div>
       </div>
 
-      <div className="mt-3 space-y-1">
+      <div className="mt-3 rounded-lg border border-border overflow-hidden text-xs tabular-nums">
         {[...f.resistances].reverse().map((l) => (
-          <div key={'r' + l.price} className="flex items-center gap-2 text-xs tabular-nums">
-            <span className="w-14 text-red-400">Kháng cự</span><span className="font-semibold w-20">{fmt(l.price)}</span>
-            <span className="text-gray-500">+{fmt(l.distUsd)}$ · {l.distPips} pips</span><span className="ml-auto text-gray-500 truncate">{l.source}</span>
+          <div key={'r' + l.price} className="flex items-center gap-2 px-2 py-1.5 border-b border-border/60">
+            <span className="w-1.5 h-1.5 rounded-full bg-red-400 shrink-0" />
+            <span className="font-semibold text-gray-100 w-[4.6rem] shrink-0">{fmt(l.price)}</span>
+            <span className="text-red-300/90 whitespace-nowrap">+{fmt(l.distUsd)}$ · {l.distPips}p</span>
+            <span className="ml-auto text-gray-500 truncate text-[11px]">{l.source}</span>
           </div>
         ))}
-        <div className="flex items-center gap-2 text-xs tabular-nums border-y border-dashed border-accent/40 py-1">
-          <span className="w-14 text-accent">Giá</span><span className="font-bold w-20 text-accent">{fmt(f.price)}</span>
+        <div className="flex items-center gap-2 px-2 py-1.5 bg-accent/10 border-b border-border/60">
+          <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" />
+          <span className="font-bold text-accent w-[4.6rem] shrink-0">{fmt(f.price)}</span>
+          <span className="text-accent/80">giá hiện tại</span>
         </div>
         {f.supports.map((l) => (
-          <div key={'s' + l.price} className="flex items-center gap-2 text-xs tabular-nums">
-            <span className="w-14 text-green-400">Hỗ trợ</span><span className="font-semibold w-20">{fmt(l.price)}</span>
-            <span className="text-gray-500">−{fmt(l.distUsd)}$ · {l.distPips} pips</span><span className="ml-auto text-gray-500 truncate">{l.source}</span>
+          <div key={'s' + l.price} className="flex items-center gap-2 px-2 py-1.5 border-b border-border/60 last:border-0">
+            <span className="w-1.5 h-1.5 rounded-full bg-green-400 shrink-0" />
+            <span className="font-semibold text-gray-100 w-[4.6rem] shrink-0">{fmt(l.price)}</span>
+            <span className="text-green-300/90 whitespace-nowrap">−{fmt(l.distUsd)}$ · {l.distPips}p</span>
+            <span className="ml-auto text-gray-500 truncate text-[11px]">{l.source}</span>
           </div>
         ))}
+      </div>
+      <div className="flex gap-3 text-[10px] text-gray-500 mt-1">
+        <span><i className="inline-block w-1.5 h-1.5 rounded-full bg-red-400 mr-1" />kháng cự</span>
+        <span><i className="inline-block w-1.5 h-1.5 rounded-full bg-green-400 mr-1" />hỗ trợ</span>
+        <span>p = pips</span>
       </div>
 
       <button onClick={() => setOpen(!open)} className="text-xs text-accent mt-3">{open ? 'Ẩn kịch bản ▲' : 'Xem kịch bản lệnh (do hệ thống tính) ▼'}</button>

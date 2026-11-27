@@ -15,5 +15,18 @@ body {
 }
 
 .input {
-  @apply w-full px-3 py-2 rounded-lg bg-surface border border-border focus:border-accent outline-none;
+  /* 16px trên điện thoại để iPhone không tự phóng to khi chạm vào ô nhập */
+  @apply w-full px-3 py-2 rounded-lg bg-surface border border-border focus:border-accent outline-none text-base md:text-sm;
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  overscroll-behavior-y: none;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }

@@ -1,5 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { XMLParser } from 'fast-xml-parser';
+import { computeVolatility } from './volatility';
+import { pipSpec } from '../ai/analysis';
 
 type CacheEntry = { data: unknown; expires: number };
 
@@ -404,6 +406,21 @@ export class MarketService {
         pubDate: i.pubDate,
         description: typeof i.description === 'string' ? i.description.slice(0, 300) : '',
       }));
+    });
+  }
+
+  /** Bảng biến động (xem volatility.ts) — cache 2 phút, dùng chung nến đã cache. */
+  async volatility(symbol: string) {
+    const sym = symbol.toUpperCase();
+    return this.cached(`vol:${sym}`, 120_000, async () => {
+      const [h1, d1, q] = await Promise.all([
+        this.candles(sym, '1h').catch(() => []),
+        this.candles(sym, '1d').catch(() => []),
+        this.quote(sym).catch(() => null),
+      ]);
+      const price = q?.price ?? (h1.length ? h1[h1.length - 1].close : null);
+      if (price == null || !h1.length) throw new ServiceUnavailableException(`Chưa lấy được dữ liệu nến của ${sym}.`);
+      return computeVolatility(sym, h1, d1, price, pipSpec(sym, price).pipSize);
     });
   }
 }

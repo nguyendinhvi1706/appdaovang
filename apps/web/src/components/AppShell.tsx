@@ -7,6 +7,7 @@ import { getToken, logout } from '@/lib/api';
 const nav = [
   { href: '/dashboard', label: 'Dashboard', icon: '📊' },
   { href: '/ai', label: 'AI Trader', icon: '🤖' },
+  { href: '/volatility', label: 'Biến động', icon: '🌡️' },
   { href: '/chart', label: 'Biểu đồ', icon: '📈' },
   { href: '/smc', label: 'SMC', icon: '🧠' },
   { href: '/backtest', label: 'Backtest', icon: '🧪' },
@@ -37,6 +38,37 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
           {n.icon} {n.label}
         </Link>
       ))}
+    </nav>
+  );
+}
+
+/** Thanh tab dưới cùng trên điện thoại — 4 mục dùng nhiều nhất + nút mở menu đầy đủ */
+const tabs = [
+  { href: '/dashboard', label: 'Tổng quan', icon: '📊' },
+  { href: '/ai', label: 'AI Trader', icon: '🤖' },
+  { href: '/volatility', label: 'Biến động', icon: '🌡️' },
+  { href: '/chart', label: 'Biểu đồ', icon: '📈' },
+];
+
+function BottomTabs({ onMenu }: { onMenu: () => void }) {
+  const pathname = usePathname();
+  return (
+    <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-panel/95 backdrop-blur border-t border-border grid grid-cols-5"
+      style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+      {tabs.map((t) => {
+        const active = pathname === t.href;
+        return (
+          <Link key={t.href} href={t.href}
+            className={`flex flex-col items-center justify-center gap-0.5 py-2 min-h-[56px] text-[11px] ${active ? 'text-accent font-semibold' : 'text-gray-400'}`}>
+            <span className={`text-lg leading-none ${active ? '' : 'grayscale opacity-80'}`}>{t.icon}</span>
+            {t.label}
+          </Link>
+        );
+      })}
+      <button onClick={onMenu} className="flex flex-col items-center justify-center gap-0.5 py-2 min-h-[56px] text-[11px] text-gray-400">
+        <span className="text-lg leading-none">☰</span>
+        Thêm
+      </button>
     </nav>
   );
 }
@@ -83,12 +115,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
       <div className="flex-1 flex flex-col min-w-0">
         {/* Topbar mobile */}
-        <header className="md:hidden sticky top-0 z-40 flex items-center gap-3 px-4 py-3 bg-panel border-b border-border">
+        <header className="md:hidden sticky top-0 z-40 flex items-center gap-3 px-4 py-3 bg-panel border-b border-border"
+          style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}>
           <button onClick={() => setOpen(true)} className="text-xl" aria-label="Menu">☰</button>
           <span className="font-bold text-accent">🥇 AppDaoVang</span>
         </header>
-        <main className="flex-1 p-4 md:p-6 overflow-auto">{children}</main>
+        <main className="flex-1 p-4 md:p-6 overflow-auto pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-6">{children}</main>
       </div>
+      <BottomTabs onMenu={() => setOpen(true)} />
     </div>
   );
 }
