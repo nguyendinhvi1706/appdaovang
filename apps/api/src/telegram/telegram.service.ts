@@ -12,10 +12,10 @@ import { PrismaService } from '../prisma/prisma.service';
 export class TelegramService implements OnModuleInit {
   private readonly logger = new Logger(TelegramService.name);
   private offset = 0;
-  // Cache cấu hình bot trong RAM để vòng poll 4s không truy vấn DB liên tục
+  // Cache cấu hình bot trong RAM để vòng poll 4s không truy vấn DB (DB Neon được ngủ, tiết kiệm CU-giờ)
   // (trước đây mỗi 4s một query → DB không bao giờ được nghỉ, lỗi DB thì log spam).
   private configCache?: { value: { token?: string; username?: string }; at: number };
-  private static readonly CONFIG_TTL_MS = 5 * 60_000;
+  private static readonly CONFIG_TTL_MS = 6 * 3600_000; // saveConfig xoá cache ngay nên TTL dài vẫn an toàn; ngắn sẽ đánh thức DB Neon liên tục
   // Khi DB/Telegram lỗi liên tiếp thì giãn nhịp poll (4s → tối đa 5 phút) thay vì spam.
   private failCount = 0;
   private skipUntil = 0;
@@ -58,7 +58,7 @@ export class TelegramService implements OnModuleInit {
 
   async onModuleInit() {
     // Không gate theo biến môi trường ở đây nữa — bot có thể được cấu hình sau, ngay trong app,
-    // không cần restart server. Cấu hình được cache 5 phút (saveConfig xóa cache ngay).
+    // không cần restart server. Cấu hình được cache 6 giờ (saveConfig xóa cache ngay).
     let running = false;
     setInterval(async () => {
       if (running || Date.now() < this.skipUntil) return;

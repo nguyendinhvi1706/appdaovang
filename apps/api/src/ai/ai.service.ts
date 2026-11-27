@@ -69,6 +69,29 @@ export class AiService implements OnModuleInit {
    *  1 khoảng giá đã đi qua giữa 2 lượt quét thay vì phải tin OHLC futures lệch basis. */
   private lastSpotBySymbol = new Map<string, { price: number; at: number }>();
 
+  /* ---- Cache trong RAM để Neon (gói Free: 100 CU-giờ/tháng, tự ngủ sau 5 phút không truy vấn)
+   * được ngủ. Trước đây vòng nền 90s và 15 phút đều truy vấn DB → DB thức 24/7 ≈ 180 CU-giờ/tháng,
+   * vượt hạn mức và bị khoá tới tháng sau. Server chỉ chạy 1 instance nên RAM là nguồn sự thật cho
+   * các setup đang mở; DB chỉ bị gọi khi tải lại (mỗi vài giờ) hoặc khi có thay đổi thật. */
+  private openCache: { rows: any[]; at: number } | null = null;
+  private static readonly OPEN_TTL = 6 * 3600_000;
+  private tgUsersCache: { ids: string[]; at: number } | null = null;
+  private watchCache = new Map<string, { symbols: string[]; at: number }>();
+  private static readonly USER_TTL = 3600_000;
+
+  private async getOpenRows(): Promise<any[]> {
+    if (!this.openCache || Date.now() - this.openCache.at > AiService.OPEN_TTL) {
+      const rows = await this.prisma.aiSetup.findMany({ where: { status: { in: ['PENDING', 'RUNNING'] } } });
+      this.openCache = { rows, at: Date.now() };
+    }
+    return this.openCache.rows;
+  }
+
+  /** Gọi sau mọi thay đổi setup từ phía người dùng (tạo/hủy/xoá/tự kiểm tra) */
+  private invalidateOpen() {
+    this.openCache = null;
+  }
+
   constructor(private prisma: PrismaService, private market: MarketService, private telegram: TelegramService) {}
 
   onModuleInit() {
@@ -96,18 +119,23 @@ export class AiService implements OnModuleInit {
    *  theo watchlist của họ (rơi về XAUUSD nếu watchlist trống). Bỏ qua symbol/phương pháp nào đã
    *  có setup PENDING/RUNNING để tránh spam trùng lặp; noTrade thì im lặng bỏ qua, không báo. */
   async autoGenerateSetups() {
-    const users = await this.prisma.user.findMany({
-      where: { telegramChatId: { not: null } },
-      select: { id: true },
-    });
+    if (!this.tgUsersCache || Date.now() - this.tgUsersCache.at > AiService.USER_TTL) {
+      const rows = await this.prisma.user.findMany({ where: { telegramChatId: { not: null } }, select: { id: true } });
+      this.tgUsersCache = { ids: rows.map((r) => r.id), at: Date.now() };
+    }
+    const users = this.tgUsersCache.ids.map((id) => ({ id }));
     let created = 0, skippedOpen = 0, noTrade = 0, errored = 0;
+    if (!users.length) return { users: 0, created, noTrade, skippedOpen, errored }; // không ai nối Telegram → không chạm DB
+    const allOpen = await this.getOpenRows();
     for (const u of users) {
-      const watch = await this.prisma.watchlistItem.findMany({ where: { userId: u.id }, take: 5 });
-      const symbols = watch.length ? watch.map((w) => w.symbol) : ['XAUUSD'];
-      const open = await this.prisma.aiSetup.findMany({
-        where: { userId: u.id, status: { in: ['PENDING', 'RUNNING'] } },
-        select: { symbol: true, source: true },
-      });
+      let w = this.watchCache.get(u.id);
+      if (!w || Date.now() - w.at > AiService.USER_TTL) {
+        const watch = await this.prisma.watchlistItem.findMany({ where: { userId: u.id }, take: 5 });
+        w = { symbols: watch.map((x) => x.symbol), at: Date.now() };
+        this.watchCache.set(u.id, w);
+      }
+      const symbols = w.symbols.length ? w.symbols : ['XAUUSD'];
+      const open = allOpen.filter((o) => o.userId === u.id).map((o) => ({ symbol: o.symbol as string, source: o.source as string }));
       const hasOpen = (symbol: string, method: 'SMC' | 'SK' | 'ICT') =>
         open.some((o) => o.symbol === symbol.toUpperCase() && o.source.startsWith(method));
 
@@ -637,6 +665,7 @@ export class AiService implements OnModuleInit {
     ], 0.2);
 
     const finalReasoning = (aiReason?.trim() || templateReason).slice(0, 1500);
+    this.invalidateOpen();
     const created = await this.prisma.aiSetup.create({
       data: {
         userId, symbol, direction,
@@ -653,6 +682,11 @@ export class AiService implements OnModuleInit {
    *  Dùng chung cho cả đường tương tác (user tự mở app) lẫn vòng lặp nền báo Telegram (mọi user). */
   private async checkOpenSetups(where: Prisma.AiSetupWhereInput) {
     const open = await this.prisma.aiSetup.findMany({ where });
+    await this.evaluateSetups(open);
+  }
+
+  /** Đối chiếu giá spot với entry/SL/TP của các setup; chỉ ghi DB khi trạng thái đổi. */
+  private async evaluateSetups(open: any[]) {
     const cache = new Map<string, Candle[]>();
     for (const s of open) {
       const key = s.symbol;
@@ -710,6 +744,15 @@ export class AiService implements OnModuleInit {
           where: { id: s.id },
           data: { status: status as any, triggeredAt, closedAt },
         });
+        // cập nhật bản trong RAM (đóng lệnh thì bỏ khỏi danh sách đang mở)
+        if (this.openCache) {
+          const rows = this.openCache.rows;
+          const i = rows.findIndex((r) => r.id === s.id);
+          if (i >= 0) {
+            if (status === 'WIN' || status === 'LOSS') rows.splice(i, 1);
+            else rows[i] = { ...rows[i], status, triggeredAt };
+          }
+        }
         // Báo Telegram đúng lúc trạng thái đổi (idempotent: lần quét sau thấy status đã khớp DB
         // nên không gửi lại) — hoạt động cả từ vòng lặp nền lẫn khi user tự mở app.
         if (status === 'RUNNING' || status === 'WIN' || status === 'LOSS') {
@@ -721,11 +764,15 @@ export class AiService implements OnModuleInit {
 
   private async checkSetups(userId: string) {
     await this.checkOpenSetups({ userId, status: { in: ['PENDING', 'RUNNING'] } });
+    this.invalidateOpen();
   }
 
-  /** Quét toàn bộ setup đang mở của MỌI người dùng — dùng cho vòng lặp nền báo Telegram định kỳ. */
+  /** Quét toàn bộ setup đang mở của MỌI người dùng — dùng cho vòng lặp nền báo Telegram định kỳ.
+   *  Dùng danh sách trong RAM: không có setup mở thì không chạm DB. */
   async checkAllOpenSetups() {
-    await this.checkOpenSetups({ status: { in: ['PENDING', 'RUNNING'] } });
+    const rows = await this.getOpenRows();
+    if (!rows.length) return;
+    await this.evaluateSetups([...rows]);
   }
 
   async listSetups(userId: string) {
@@ -737,6 +784,7 @@ export class AiService implements OnModuleInit {
    *  hoặc sau khi đổi logic phương pháp nên số liệu cũ không so sánh được với số liệu mới).
    *  `keepOpen = true` giữ lại các lệnh đang chờ/đang chạy, chỉ xoá lệnh đã đóng. */
   async clearSetups(userId: string, keepOpen = false) {
+    this.invalidateOpen();
     const res = await this.prisma.aiSetup.deleteMany({
       where: keepOpen
         ? { userId, status: { notIn: ['PENDING', 'RUNNING'] } }
@@ -746,6 +794,7 @@ export class AiService implements OnModuleInit {
   }
 
   async cancelSetup(userId: string, id: string) {
+    this.invalidateOpen();
     const s = await this.prisma.aiSetup.findFirst({ where: { id, userId } });
     if (!s) throw new NotFoundException('Không tìm thấy setup');
     if (s.status !== 'PENDING' && s.status !== 'RUNNING') return s;

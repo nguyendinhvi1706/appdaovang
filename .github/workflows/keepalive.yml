@@ -1,0 +1,29 @@
+# Giữ server Render (gói free) luôn thức: Render tắt server sau 15 phút không có request,
+# lần mở app kế tiếp phải chờ ~50 giây và các vòng quét setup / báo Telegram bị dừng.
+# Ping /api/market/gold mỗi 10 phút — endpoint này KHÔNG chạm database, nên DB Neon vẫn
+# được ngủ (gói Free Neon chỉ có 100 CU-giờ/tháng).
+# Lưu ý: GitHub có thể trễ lịch vài phút, và tự tắt lịch chạy nếu repo không có commit nào
+# trong 60 ngày (khi đó vào tab Actions bấm "Enable workflow").
+name: keep-alive
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping API
+        run: |
+          for i in 1 2 3; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 70 https://appdaovang-api-olkp.onrender.com/api/market/gold) || true
+            echo "lần $i: HTTP $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 10
+          done
+          echo "API không phản hồi 200 sau 3 lần thử" && exit 1
