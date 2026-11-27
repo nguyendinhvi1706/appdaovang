@@ -17,7 +17,7 @@ services:
       - key: AI_BASE_URL
         value: https://api.groq.com/openai/v1
       - key: AI_MODEL
-        value: llama-3.3-70b-versatile
+        value: openai/gpt-oss-120b # Groq đã gỡ llama-3.3-70b (16/08/2026); nếu model bị gỡ, app tự chọn model khác còn hoạt động
       - key: AI_API_KEY
         sync: false # key miễn phí từ console.groq.com
       - key: TELEGRAM_BOT_TOKEN

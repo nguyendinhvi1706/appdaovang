@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { MarketService } from '../market/market.service';
 import { TelegramService } from '../telegram/telegram.service';
 import { atr, Candle, ema, rsi, swingLevels } from './indicators';
+import { llmChat, LlmError, LlmMessage } from './llm';
 import { detectStructure, detectSwings, Swing } from '../smc/smc.engine';
 // Dùng chung hàm với Backtest — bảo đảm logic chạy thật ĐÚNG BẰNG logic đã được đo lường
 import { decideLiveSetup, diagnoseIct, diagnoseSmc } from '../backtest/live-setup.strategy';
@@ -197,10 +198,6 @@ export class AiService implements OnModuleInit {
       this.buildUserContext(userId),
     ]);
 
-    const baseUrl = (process.env.AI_BASE_URL ?? 'http://localhost:11434/v1').replace(/\/$/, '');
-    const model = process.env.AI_MODEL ?? 'llama3.2';
-    const apiKey = process.env.AI_API_KEY ?? 'ollama';
-
     // Nhét dữ liệu thật vào NGAY TRONG câu hỏi cuối — model nhỏ chú ý message cuối
     // hơn nhiều so với system prompt, tránh việc bịa giá cũ từ training data.
     const history = messages.slice(-10, -1);
@@ -209,44 +206,29 @@ export class AiService implements OnModuleInit {
       content: `${market.text}\n\n${user}\n\n---\nGiá ${symbol} HIỆN TẠI là ${market.price?.toFixed(2)}. Phân tích phải bám sát mức giá này.\n\nCâu hỏi: ${lastUser}`,
     };
 
-    const res = await fetch(`${baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({
-        model,
-        temperature: 0.2,
-        messages: [
-          { role: 'system', content: SYSTEM_PROMPT },
-          ...history,
-          finalUser,
-        ],
-      }),
-    }).catch(() => null);
-
-    if (!res || !res.ok) {
-      const detail = res ? `${res.status} ${await res.text().catch(() => '')}` : 'không kết nối được';
-      throw new ServiceUnavailableException(
-        `Không gọi được AI (${detail.slice(0, 200)}). Kiểm tra AI_BASE_URL/AI_API_KEY trong apps/api/.env — nếu dùng Ollama hãy chắc chắn "ollama serve" đang chạy và đã pull model.`,
+    try {
+      const r = await llmChat(
+        [{ role: 'system', content: SYSTEM_PROMPT }, ...history, finalUser],
+        { temperature: 0.2 },
       );
+      return { reply: r.content, symbol };
+    } catch (e) {
+      const msg = e instanceof LlmError ? e.message : String(e);
+      this.logger.error(`AI chat lỗi: ${msg}`);
+      throw new ServiceUnavailableException(`Không gọi được AI: ${msg}`);
     }
-    const json: any = await res.json();
-    return { reply: json?.choices?.[0]?.message?.content ?? '(AI không trả lời)', symbol };
   }
 
   // ================= GĐ5: AI phân tích nhật ký =================
 
   private async callLlm(messages: { role: string; content: string }[], temperature = 0.3): Promise<string | null> {
-    const baseUrl = (process.env.AI_BASE_URL ?? 'http://localhost:11434/v1').replace(/\/$/, '');
-    const model = process.env.AI_MODEL ?? 'llama3.2';
-    const apiKey = process.env.AI_API_KEY ?? 'ollama';
-    const res = await fetch(`${baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ model, temperature, messages }),
-    }).catch(() => null);
-    if (!res || !res.ok) return null;
-    const json: any = await res.json();
-    return json?.choices?.[0]?.message?.content ?? null;
+    try {
+      const r = await llmChat(messages as LlmMessage[], { temperature });
+      return r.content;
+    } catch (e) {
+      this.logger.warn(`callLlm lỗi: ${e instanceof Error ? e.message : e}`);
+      return null;
+    }
   }
 
   async journalInsights(userId: string) {
