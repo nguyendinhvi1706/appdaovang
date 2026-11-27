@@ -2,8 +2,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import AppShell from '@/components/AppShell';
 import { api } from '@/lib/api';
+import Markdown from '@/components/Markdown';
+import FactsCard, { Facts } from '@/components/FactsCard';
 
-type Msg = { role: 'user' | 'assistant'; content: string };
+type Msg = { role: 'user' | 'assistant'; content: string; facts?: Facts; verified?: boolean; issues?: string[]; model?: string; error?: boolean };
+type ChatRes = { reply: string; symbol: string; facts?: Facts; verified?: boolean; issues?: string[]; model?: string };
 type Setup = {
   id: string; symbol: string; direction: 'BUY' | 'SELL';
   entry: number; sl: number; tp: number; rr: number;
@@ -45,13 +48,14 @@ function ChatTab() {
     setInput('');
     setLoading(true);
     try {
-      const res = await api<{ reply: string }>('/ai/chat', {
+      const res = await api<ChatRes>('/ai/chat', {
         method: 'POST',
-        body: JSON.stringify({ messages: next }),
+        // chỉ gửi role + content (không gửi lại khối số liệu cũ)
+        body: JSON.stringify({ messages: next.filter((m) => !m.error).map(({ role, content }) => ({ role, content })) }),
       });
-      setMessages([...next, { role: 'assistant', content: res.reply }]);
+      setMessages([...next, { role: 'assistant', content: res.reply, facts: res.facts, verified: res.verified, issues: res.issues, model: res.model }]);
     } catch (err: any) {
-      setMessages([...next, { role: 'assistant', content: `❌ ${err.message}` }]);
+      setMessages([...next, { role: 'assistant', content: `❌ ${err.message}`, error: true }]);
     } finally {
       setLoading(false);
     }
@@ -75,23 +79,26 @@ function ChatTab() {
         )}
         {messages.map((m, i) => (
           <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-            <div className={`max-w-[80%] rounded-2xl px-4 py-3 whitespace-pre-wrap text-sm leading-relaxed ${
-              m.role === 'user' ? 'bg-accent text-black' : 'bg-panel border border-border'
-            }`}>
-              {m.content}
-            </div>
+            {m.role === 'user' ? (
+              <div className="max-w-[85%] rounded-2xl px-4 py-2.5 whitespace-pre-wrap text-sm bg-accent text-black">{m.content}</div>
+            ) : (
+              <div className="w-full md:max-w-[85%] rounded-2xl px-3 py-3 md:px-4 bg-panel border border-border space-y-3">
+                {m.facts && <FactsCard f={m.facts} verified={m.verified} issues={m.issues} model={m.model} />}
+                {m.error ? <p className="text-sm text-red-400 whitespace-pre-wrap">{m.content}</p> : <Markdown text={m.content} />}
+              </div>
+            )}
           </div>
         ))}
         {loading && (
           <div className="flex justify-start">
             <div className="bg-panel border border-border rounded-2xl px-4 py-3 text-sm text-gray-400">
-              Đang phân tích dữ liệu thị trường...
+              Đang tính số liệu và đối chiếu câu trả lời...
             </div>
           </div>
         )}
         <div ref={bottomRef} />
       </div>
-      <form onSubmit={(e) => { e.preventDefault(); send(input); }} className="flex gap-2 mt-4">
+      <form onSubmit={(e) => { e.preventDefault(); send(input); }} className="flex gap-2 mt-3">
         <input className="input" placeholder="Hỏi AI Trader... (VD: Phân tích XAUUSD)"
           value={input} onChange={(e) => setInput(e.target.value)} disabled={loading} />
         <button className="btn shrink-0" disabled={loading || !input.trim()}>Gửi</button>
@@ -382,7 +389,7 @@ export default function AiPage() {
   const [tab, setTab] = useState<'chat' | 'setups'>('chat');
   return (
     <AppShell>
-      <div className="flex flex-col h-[calc(100vh-3rem)]">
+      <div className="flex flex-col h-[calc(100dvh-10rem)] md:h-[calc(100vh-3rem)]">
         <div className="flex items-center gap-4 mb-2 flex-wrap">
           <h1 className="text-2xl font-bold">🤖 AI Trader</h1>
           <div className="flex rounded-lg border border-border overflow-hidden">

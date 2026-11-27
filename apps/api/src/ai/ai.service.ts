@@ -5,6 +5,7 @@ import { MarketService } from '../market/market.service';
 import { TelegramService } from '../telegram/telegram.service';
 import { atr, Candle, ema, rsi, swingLevels } from './indicators';
 import { llmChat, LlmError, LlmMessage } from './llm';
+import { buildFacts, Facts, factsToText, validateReply } from './analysis';
 import { detectStructure, detectSwings, Swing } from '../smc/smc.engine';
 // Dùng chung hàm với Backtest — bảo đảm logic chạy thật ĐÚNG BẰNG logic đã được đo lường
 import { decideLiveSetup, diagnoseIct, diagnoseSmc } from '../backtest/live-setup.strategy';
@@ -47,6 +48,18 @@ Nguyên tắc:
 - Luôn nhắc quản lý rủi ro, không khuyến khích giao dịch quá mức.
 - Trả lời ngắn gọn, có cấu trúc, dùng số liệu cụ thể.
 - Cuối phân tích luôn ghi: "⚠️ Đây là phân tích tham khảo, không phải lời khuyên đầu tư."`;
+
+/** Prompt cho chế độ "chặt chẽ": AI chỉ diễn giải FACTS do code tính, không tự tính. */
+const STRICT_PROMPT = `Bạn là AI Trader của AppDaoVang, trả lời bằng tiếng Việt, ngắn gọn, dễ đọc trên điện thoại.
+Mỗi câu hỏi kèm khối FACTS do HỆ THỐNG tính sẵn từ dữ liệu giá thật. Quy tắc bắt buộc:
+1. CHỈ dùng con số có trong FACTS, chép nguyên văn. KHÔNG tự tính, KHÔNG làm tròn khác đi, KHÔNG bịa mức giá, KHÔNG dùng giá bạn nhớ từ trước.
+2. Khoảng cách luôn ghi kèm đơn vị đúng như FACTS: "$" là chênh lệch giá, "pips" là số pips. Không đổi đơn vị.
+3. Xu hướng, nhãn RSI (quá mua / quá bán / trung tính...), thiên hướng BUY/SELL/ĐỨNG NGOÀI: dùng đúng như FACTS, không tự kết luận khác.
+4. Kịch bản lệnh: chỉ dùng entry/SL/TP/lot của FACTS. Nếu FACTS ghi lot vượt mức risk thì phải cảnh báo rõ.
+5. Câu hỏi về thông tin FACTS không có (tin tức, sự kiện, mô hình nến cụ thể...) → nói rõ "hệ thống chưa có dữ liệu này", không đoán.
+6. Định dạng Markdown đơn giản: tiêu đề ###, gạch đầu dòng, **in đậm**, bảng tối đa 4 cột. KHÔNG dùng LaTeX ($$, \\[, \\frac).
+7. Tối đa khoảng 220 từ. Không khuyến khích giao dịch quá mức. AI không tự đặt lệnh.
+8. Dòng cuối: "⚠️ Phân tích tham khảo, không phải lời khuyên đầu tư."`;
 
 @Injectable()
 export class AiService implements OnModuleInit {
@@ -189,34 +202,75 @@ export class AiService implements OnModuleInit {
     return lines.join('\n');
   }
 
-  async chat(userId: string, messages: ChatMessage[]): Promise<{ reply: string; symbol: string }> {
+  /** Tính toàn bộ số liệu bằng code (mức giá, $/pips, SL theo ATR, TP, lot theo số dư thật). */
+  async computeFacts(userId: string | null, symbol: string, question = ''): Promise<Facts> {
+    const [h1, d1, spot, acc] = await Promise.all([
+      this.market.candles(symbol, '1h').catch(() => [] as Candle[]),
+      this.market.candles(symbol, '1d').catch(() => [] as Candle[]),
+      this.market.quote(symbol).catch(() => null),
+      userId
+        ? this.prisma.mt5Account.findMany({ where: { userId } }).then((a) => a.find((x) => x.isDefault) ?? a[0] ?? null).catch(() => null)
+        : Promise.resolve(null),
+    ]);
+    if (spot?.price == null && !h1.length && !d1.length) {
+      throw new ServiceUnavailableException(`Không lấy được dữ liệu thị trường cho ${symbol} — không thể phân tích chính xác. Thử lại sau ít phút.`);
+    }
+    return buildFacts({
+      symbol, h1, d1,
+      spot: spot?.price != null ? { price: spot.price, bid: (spot as any).bid ?? null, ask: (spot as any).ask ?? null } : null,
+      balance: acc?.balance && acc.balance > 0 ? acc.balance : null, currency: acc?.currency ?? null,
+      riskPct: 1, question,
+    });
+  }
+
+  async chat(userId: string, messages: ChatMessage[]) {
     const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content ?? '';
     const symbol = this.detectSymbol(lastUser);
 
-    const [market, user] = await Promise.all([
-      this.buildMarketContext(symbol),
-      this.buildUserContext(userId),
-    ]);
+    const [facts, user] = await Promise.all([this.computeFacts(userId, symbol, lastUser), this.buildUserContext(userId)]);
+    const factsText = factsToText(facts);
 
-    // Nhét dữ liệu thật vào NGAY TRONG câu hỏi cuối — model nhỏ chú ý message cuối
-    // hơn nhiều so với system prompt, tránh việc bịa giá cũ từ training data.
-    const history = messages.slice(-10, -1);
+    // Lịch sử: chỉ giữ câu hỏi/đáp gần đây (bỏ con số cũ khỏi trả lời trước để AI không lặp lại giá cũ)
+    const history = messages.slice(-7, -1).map((m) => ({
+      role: m.role,
+      content: m.role === 'assistant' ? m.content.slice(0, 600) : m.content,
+    }));
     const finalUser = {
       role: 'user' as const,
-      content: `${market.text}\n\n${user}\n\n---\nGiá ${symbol} HIỆN TẠI là ${market.price?.toFixed(2)}. Phân tích phải bám sát mức giá này.\n\nCâu hỏi: ${lastUser}`,
+      content: `${factsText}\n\n${user}\n\n---\nCâu hỏi: ${lastUser}`,
     };
 
-    try {
-      const r = await llmChat(
-        [{ role: 'system', content: SYSTEM_PROMPT }, ...history, finalUser],
-        { temperature: 0.2 },
-      );
-      return { reply: r.content, symbol };
-    } catch (e) {
-      const msg = e instanceof LlmError ? e.message : String(e);
-      this.logger.error(`AI chat lỗi: ${msg}`);
-      throw new ServiceUnavailableException(`Không gọi được AI: ${msg}`);
+    const call = async (extra: { role: 'user' | 'assistant'; content: string }[] = []) => {
+      try {
+        return await llmChat([{ role: 'system', content: STRICT_PROMPT }, ...history, finalUser, ...extra], { temperature: 0.1 });
+      } catch (e) {
+        const msg = e instanceof LlmError ? e.message : String(e);
+        this.logger.error(`AI chat lỗi: ${msg}`);
+        throw new ServiceUnavailableException(`Không gọi được AI: ${msg}`);
+      }
+    };
+
+    // Vòng 1: viết; nếu bộ soát bắt lỗi → vòng 2: yêu cầu sửa đúng các lỗi đó
+    let r = await call();
+    let issues = validateReply(r.content, facts, lastUser);
+    let attempts = 1;
+    if (issues.length) {
+      attempts = 2;
+      const r2 = await call([
+        { role: 'assistant', content: r.content },
+        {
+          role: 'user',
+          content:
+            `Bộ kiểm tra số liệu phát hiện lỗi trong câu trả lời trên:\n- ${issues.join('\n- ')}\n\n` +
+            `Viết lại TOÀN BỘ câu trả lời, chỉ dùng đúng con số có trong FACTS (chép nguyên văn, kể cả số pips). Không tự tính thêm, không dùng LaTeX.`,
+        },
+      ]);
+      const issues2 = validateReply(r2.content, facts, lastUser);
+      if (issues2.length <= issues.length) { r = r2; issues = issues2; }
     }
+    if (issues.length) this.logger.warn(`AI trả lời còn ${issues.length} số không khớp: ${issues.join(' | ')}`);
+
+    return { reply: r.content, symbol, facts, model: r.model, verified: issues.length === 0, issues, attempts };
   }
 
   // ================= GĐ5: AI phân tích nhật ký =================
