@@ -298,7 +298,7 @@ export function factsToText(f: Facts): string {
   L.push(`Biên độ ngày TB 14 phiên (ADR): ${n(f.adr14)}$ | Hôm nay: cao ${n(f.todayHigh)} – thấp ${n(f.todayLow)} (${n(f.todayRangePctOfAdr)}% ADR) | Hôm qua: cao ${n(f.pdh)} – thấp ${n(f.pdl)}`);
   L.push('Kháng cự gần (trên giá): ' + (f.resistances.map((l) => `${l.price} [${l.source}, cách +${l.distUsd}$ = ${l.distPips} pips]`).join('; ') || 'không có'));
   L.push('Hỗ trợ gần (dưới giá): ' + (f.supports.map((l) => `${l.price} [${l.source}, cách -${l.distUsd}$ = ${l.distPips} pips]`).join('; ') || 'không có'));
-  L.push(`Thiên hướng (do code xác định): ${f.bias} — ${f.biasReason}`);
+  L.push(`Tín hiệu xu hướng EMA (chỉ tham khảo, KHÔNG phải luận điểm chính): ${f.bias} — ${f.biasReason}`);
   for (const s of f.scenarios) {
     L.push(
       `Kịch bản ${s.side}${s.withTrend ? ' (thuận xu hướng)' : ' (ngược/không rõ xu hướng)'}: entry ${s.entry} | SL ${s.sl} (rủi ro ${s.riskUsd}$ = ${s.riskPips} pips) | TP1 ${s.tp1} (R:R 1:${s.rr1}) | TP2 ${s.tp2} (R:R 1:${s.rr2})` +
@@ -359,9 +359,11 @@ export function allowedNumbers(f: Facts, extraText = ''): { prices: number[]; pi
 
 /** Trả về danh sách vấn đề (rỗng = đạt). Chỉ soát các số "dạng giá" (gần giá hiện tại), số pips, số lot,
  *  nhãn RSI và ký hiệu LaTeX không hiển thị được. */
-export function validateReply(reply: string, f: Facts, userText = ''): string[] {
+export function validateReply(reply: string, f: Facts, userText = '', extra: { prices: number[]; lots: number[] } = { prices: [], lots: [] }): string[] {
   const issues: string[] = [];
   const ok = allowedNumbers(f, userText);
+  ok.prices.push(...extra.prices);
+  ok.lots.push(...extra.lots);
   const tolPrice = Math.max(f.pipSize * 6, f.price * 0.00025); // cho phép làm tròn (≈0.9$ với vàng)
   const near = (x: number, arr: number[], tol: number) => arr.some((a) => Math.abs(a - x) <= tol);
   const seen = new Set<string>();

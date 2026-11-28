@@ -7,6 +7,7 @@ import { getToken, logout } from '@/lib/api';
 const nav = [
   { href: '/dashboard', label: 'Dashboard', icon: '📊' },
   { href: '/ai', label: 'AI Trader', icon: '🤖' },
+  { href: '/thesis', label: 'Luận điểm', icon: '🧭' },
   { href: '/volatility', label: 'Biến động', icon: '🌡️' },
   { href: '/chart', label: 'Biểu đồ', icon: '📈' },
   { href: '/smc', label: 'SMC', icon: '🧠' },
@@ -46,8 +47,8 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
 const tabs = [
   { href: '/dashboard', label: 'Tổng quan', icon: '📊' },
   { href: '/ai', label: 'AI Trader', icon: '🤖' },
+  { href: '/thesis', label: 'Luận điểm', icon: '🧭' },
   { href: '/volatility', label: 'Biến động', icon: '🌡️' },
-  { href: '/chart', label: 'Biểu đồ', icon: '📈' },
 ];
 
 function BottomTabs({ onMenu }: { onMenu: () => void }) {

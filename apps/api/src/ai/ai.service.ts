@@ -6,6 +6,8 @@ import { TelegramService } from '../telegram/telegram.service';
 import { atr, Candle, ema, rsi, swingLevels } from './indicators';
 import { llmChat, LlmError, LlmMessage } from './llm';
 import { buildFacts, Facts, factsToText, validateReply } from './analysis';
+import { buildThesis, Thesis, thesisToText } from './thesis';
+import { MacroService } from '../market/macro.service';
 import { detectStructure, detectSwings, Swing } from '../smc/smc.engine';
 // Dùng chung hàm với Backtest — bảo đảm logic chạy thật ĐÚNG BẰNG logic đã được đo lường
 import { decideLiveSetup, diagnoseIct, diagnoseSmc } from '../backtest/live-setup.strategy';
@@ -49,17 +51,32 @@ Nguyên tắc:
 - Trả lời ngắn gọn, có cấu trúc, dùng số liệu cụ thể.
 - Cuối phân tích luôn ghi: "⚠️ Đây là phân tích tham khảo, không phải lời khuyên đầu tư."`;
 
+/** Các con số dạng giá / lot trong bảng chấm điểm — để bộ soát chấp nhận khi AI trích dẫn */
+function thesisNumbers(t: Thesis): { prices: number[]; lots: number[] } {
+  const prices: number[] = [t.price, ...t.liquidity.bsl, ...t.liquidity.ssl];
+  if (t.sweep) prices.push(t.sweep.level, t.sweep.extreme, ...(t.sweep.confirm ? [t.sweep.confirm.price] : []));
+  for (const e of [t.structure.lastH4, t.structure.lastD1]) if (e) prices.push(Math.round(e.price * 100) / 100);
+  if (t.plan) for (const x of [t.plan.invalidation, t.plan.target]) if (x != null) prices.push(x);
+  return { prices, lots: t.plan?.lot != null ? [t.plan.lot] : [] };
+}
+
 /** Prompt cho chế độ "chặt chẽ": AI chỉ diễn giải FACTS do code tính, không tự tính. */
-const STRICT_PROMPT = `Bạn là AI Trader của AppDaoVang, trả lời bằng tiếng Việt, ngắn gọn, dễ đọc trên điện thoại.
-Mỗi câu hỏi kèm khối FACTS do HỆ THỐNG tính sẵn từ dữ liệu giá thật. Quy tắc bắt buộc:
-1. CHỈ dùng con số có trong FACTS, chép nguyên văn. KHÔNG tự tính, KHÔNG làm tròn khác đi, KHÔNG bịa mức giá, KHÔNG dùng giá bạn nhớ từ trước.
-2. Khoảng cách luôn ghi kèm đơn vị đúng như FACTS: "$" là chênh lệch giá, "pips" là số pips. Không đổi đơn vị.
-3. Xu hướng, nhãn RSI (quá mua / quá bán / trung tính...), thiên hướng BUY/SELL/ĐỨNG NGOÀI: dùng đúng như FACTS, không tự kết luận khác.
-4. Kịch bản lệnh: chỉ dùng entry/SL/TP/lot của FACTS. Nếu FACTS ghi lot vượt mức risk thì phải cảnh báo rõ.
-5. Câu hỏi về thông tin FACTS không có (tin tức, sự kiện, mô hình nến cụ thể...) → nói rõ "hệ thống chưa có dữ liệu này", không đoán.
-6. Định dạng Markdown đơn giản: tiêu đề ###, gạch đầu dòng, **in đậm**, bảng tối đa 4 cột. KHÔNG dùng LaTeX ($$, \\[, \\frac).
-7. Tối đa khoảng 220 từ. Không khuyến khích giao dịch quá mức. AI không tự đặt lệnh.
-8. Dòng cuối: "⚠️ Phân tích tham khảo, không phải lời khuyên đầu tư."`;
+const STRICT_PROMPT = `Bạn là AI Trader của AppDaoVang, phân tích theo giáo trình "Macro → Forex / XAUUSD" (3 tầng: Bối cảnh → Thiên hướng → Xác nhận; không được đảo thứ tự). Trả lời tiếng Việt, ngắn gọn, dễ đọc trên điện thoại.
+Mỗi câu hỏi kèm khối FACTS và BẢNG CHẤM ĐIỂM do HỆ THỐNG tính từ dữ liệu thật. Quy tắc bắt buộc:
+1. CHỈ dùng con số có trong FACTS/BẢNG CHẤM ĐIỂM, chép nguyên văn. KHÔNG tự tính, KHÔNG bịa mức giá, KHÔNG dùng giá bạn nhớ từ trước.
+2. Khoảng cách ghi đúng đơn vị như dữ liệu ("$" là chênh lệch giá, "pips", "bp" là điểm cơ bản lợi suất).
+3. Thiên hướng chính = BẢNG CHẤM ĐIỂM (Bài 15), không phải xu hướng EMA. Điểm ≥ +4: mạnh; +1…+3: trung bình (giảm khối lượng); ≤ 0: không có luận điểm → đứng ngoài. "Không có luận điểm" là kết luận hợp lệ.
+4. Nếu có dòng "BẮT BUỘC ĐỨNG NGOÀI" → nói điều đó NGAY ĐẦU câu trả lời, không gợi ý vào lệnh.
+5. Trình bày theo thứ tự (khi câu hỏi là phân tích chung):
+   ### 1. Bối cảnh vĩ mô — surprise dữ liệu, kỳ vọng lãi suất (2Y), lợi suất thực, DXY: xác nhận hay mâu thuẫn nhau?
+   ### 2. Luận điểm & điểm số — nêu yếu tố đồng thuận VÀ yếu tố mâu thuẫn (không lờ đi yếu tố mâu thuẫn).
+   ### 3. Xác nhận bằng giá — cấu trúc H4/D1, BSL/SSL gần nhất, đã có sweep đủ 3 điều kiện + CHoCH/BOS chưa.
+   ### 4. Kế hoạch — vùng quan sát, "điều gì chứng minh luận điểm SAI" (mức vô hiệu), khối lượng nếu có.
+   Câu hỏi cụ thể (tính lot, một mức giá...) thì trả lời thẳng, không cần đủ 4 mục.
+6. Nếu bảng ghi tương quan của một mắt xích đang yếu, phải nhắc người dùng đừng đặt nặng mắt xích đó.
+7. Thông tin không có trong dữ liệu (tin địa chính trị, kỳ vọng FedWatch...) → nói "hệ thống chưa có dữ liệu này", không đoán.
+8. Markdown đơn giản: ###, gạch đầu dòng, **in đậm**, bảng tối đa 4 cột. KHÔNG dùng LaTeX. Tối đa khoảng 280 từ.
+9. Dòng cuối: "⚠️ Phân tích tham khảo, không phải lời khuyên đầu tư."`;
 
 @Injectable()
 export class AiService implements OnModuleInit {
@@ -92,7 +109,12 @@ export class AiService implements OnModuleInit {
     this.openCache = null;
   }
 
-  constructor(private prisma: PrismaService, private market: MarketService, private telegram: TelegramService) {}
+  constructor(
+    private prisma: PrismaService,
+    private market: MarketService,
+    private telegram: TelegramService,
+    private macro: MacroService,
+  ) {}
 
   onModuleInit() {
     // Quét nền định kỳ để báo Telegram cả khi người dùng KHÔNG mở app (không phụ thuộc vào việc
@@ -251,12 +273,45 @@ export class AiService implements OnModuleInit {
     });
   }
 
+  /** Bảng chấm điểm luận điểm (Bài 15) — cache 2 phút mỗi người dùng/mã */
+  private thesisCache = new Map<string, { at: number; data: Thesis }>();
+  async thesis(userId: string, symbol: string): Promise<Thesis> {
+    const sym = symbol.toUpperCase();
+    const key = `${userId}:${sym}`;
+    const hit = this.thesisCache.get(key);
+    if (hit && Date.now() - hit.at < 120_000) return hit.data;
+    const [h1, h4, d1, m15, spot, macro, trades, acc] = await Promise.all([
+      this.market.candles(sym, '1h').catch(() => [] as Candle[]),
+      this.market.candles(sym, '4h').catch(() => [] as Candle[]),
+      this.market.candles(sym, '1d').catch(() => [] as Candle[]),
+      this.market.candles(sym, '15m').catch(() => [] as Candle[]),
+      this.market.quote(sym).catch(() => null),
+      this.macro.snapshot().catch(() => null),
+      this.prisma.journalEntry.findMany({ where: { userId, result: { in: ['WIN', 'LOSS'] } }, orderBy: { closedAt: 'desc' }, take: 5, select: { result: true, closedAt: true } }).catch(() => []),
+      this.prisma.mt5Account.findMany({ where: { userId } }).then((a) => a.find((x) => x.isDefault) ?? a[0] ?? null).catch(() => null),
+    ]);
+    const price = spot?.price ?? (h1.length ? h1[h1.length - 1].close : null);
+    if (price == null) throw new ServiceUnavailableException(`Không lấy được giá ${sym}.`);
+    const data = buildThesis({
+      symbol: sym, price, h1, h4, d1, m15, macro,
+      recentTrades: trades.map((t: any) => ({ result: String(t.result), closedAt: t.closedAt })),
+      balance: acc?.balance && acc.balance > 0 ? acc.balance : null,
+    });
+    this.thesisCache.set(key, { at: Date.now(), data });
+    return data;
+  }
+
   async chat(userId: string, messages: ChatMessage[]) {
     const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content ?? '';
     const symbol = this.detectSymbol(lastUser);
 
-    const [facts, user] = await Promise.all([this.computeFacts(userId, symbol, lastUser), this.buildUserContext(userId)]);
-    const factsText = factsToText(facts);
+    const [facts, user, thesis] = await Promise.all([
+      this.computeFacts(userId, symbol, lastUser),
+      this.buildUserContext(userId),
+      this.thesis(userId, symbol).catch((e) => { this.logger.warn(`thesis lỗi: ${e?.message ?? e}`); return null; }),
+    ]);
+    const factsText = factsToText(facts) + (thesis ? `\n\n${thesisToText(thesis)}` : '');
+    const extra = thesis ? thesisNumbers(thesis) : { prices: [], lots: [] };
 
     // Lịch sử: chỉ giữ câu hỏi/đáp gần đây (bỏ con số cũ khỏi trả lời trước để AI không lặp lại giá cũ)
     const history = messages.slice(-7, -1).map((m) => ({
@@ -280,7 +335,7 @@ export class AiService implements OnModuleInit {
 
     // Vòng 1: viết; nếu bộ soát bắt lỗi → vòng 2: yêu cầu sửa đúng các lỗi đó
     let r = await call();
-    let issues = validateReply(r.content, facts, lastUser);
+    let issues = validateReply(r.content, facts, lastUser, extra);
     let attempts = 1;
     if (issues.length) {
       attempts = 2;
@@ -293,12 +348,12 @@ export class AiService implements OnModuleInit {
             `Viết lại TOÀN BỘ câu trả lời, chỉ dùng đúng con số có trong FACTS (chép nguyên văn, kể cả số pips). Không tự tính thêm, không dùng LaTeX.`,
         },
       ]);
-      const issues2 = validateReply(r2.content, facts, lastUser);
+      const issues2 = validateReply(r2.content, facts, lastUser, extra);
       if (issues2.length <= issues.length) { r = r2; issues = issues2; }
     }
     if (issues.length) this.logger.warn(`AI trả lời còn ${issues.length} số không khớp: ${issues.join(' | ')}`);
 
-    return { reply: r.content, symbol, facts, model: r.model, verified: issues.length === 0, issues, attempts };
+    return { reply: r.content, symbol, facts, thesis, model: r.model, verified: issues.length === 0, issues, attempts };
   }
 
   // ================= GĐ5: AI phân tích nhật ký =================

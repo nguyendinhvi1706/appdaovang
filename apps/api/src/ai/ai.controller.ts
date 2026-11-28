@@ -29,6 +29,12 @@ export class AiController {
     return this.svc.chat(req.user.id, dto.messages);
   }
 
+  /** Bảng chấm điểm luận điểm theo Bài 15 giáo trình Macro → XAUUSD */
+  @Get('thesis/:symbol')
+  thesis(@Request() req: any, @Param('symbol') symbol: string) {
+    return this.svc.thesis(req.user.id, symbol);
+  }
+
   @Get('journal-insights')
   journalInsights(@Request() req: any) {
     return this.svc.journalInsights(req.user.id);

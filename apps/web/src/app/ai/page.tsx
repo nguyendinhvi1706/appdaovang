@@ -4,9 +4,10 @@ import AppShell from '@/components/AppShell';
 import { api } from '@/lib/api';
 import Markdown from '@/components/Markdown';
 import FactsCard, { Facts } from '@/components/FactsCard';
+import ThesisCard, { Thesis } from '@/components/ThesisCard';
 
-type Msg = { role: 'user' | 'assistant'; content: string; facts?: Facts; verified?: boolean; issues?: string[]; model?: string; error?: boolean };
-type ChatRes = { reply: string; symbol: string; facts?: Facts; verified?: boolean; issues?: string[]; model?: string };
+type Msg = { role: 'user' | 'assistant'; content: string; facts?: Facts; thesis?: Thesis | null; verified?: boolean; issues?: string[]; model?: string; error?: boolean };
+type ChatRes = { reply: string; symbol: string; facts?: Facts; thesis?: Thesis | null; verified?: boolean; issues?: string[]; model?: string };
 type Setup = {
   id: string; symbol: string; direction: 'BUY' | 'SELL';
   entry: number; sl: number; tp: number; rr: number;
@@ -53,7 +54,7 @@ function ChatTab() {
         // chỉ gửi role + content (không gửi lại khối số liệu cũ)
         body: JSON.stringify({ messages: next.filter((m) => !m.error).map(({ role, content }) => ({ role, content })) }),
       });
-      setMessages([...next, { role: 'assistant', content: res.reply, facts: res.facts, verified: res.verified, issues: res.issues, model: res.model }]);
+      setMessages([...next, { role: 'assistant', content: res.reply, facts: res.facts, thesis: res.thesis, verified: res.verified, issues: res.issues, model: res.model }]);
     } catch (err: any) {
       setMessages([...next, { role: 'assistant', content: `❌ ${err.message}`, error: true }]);
     } finally {
@@ -83,6 +84,7 @@ function ChatTab() {
               <div className="max-w-[85%] rounded-2xl px-4 py-2.5 whitespace-pre-wrap text-sm bg-accent text-black">{m.content}</div>
             ) : (
               <div className="w-full md:max-w-[85%] rounded-2xl px-3 py-3 md:px-4 bg-panel border border-border space-y-3">
+                {m.thesis && <ThesisCard t={m.thesis} compact />}
                 {m.facts && <FactsCard f={m.facts} verified={m.verified} issues={m.issues} model={m.model} />}
                 {m.error ? <p className="text-sm text-red-400 whitespace-pre-wrap">{m.content}</p> : <Markdown text={m.content} />}
               </div>
