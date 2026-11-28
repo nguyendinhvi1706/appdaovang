@@ -126,19 +126,40 @@ export class MacroService implements OnModuleInit {
   }
 
   // ---------------- Lịch Forex Factory ----------------
+  private calGood: { at: number; data: CalEvent[] } | null = null; // bản tốt gần nhất
+  private calBackoffUntil = 0;
+
+  /** Lịch tuần này: gọi thẳng Forex Factory → lỗi (hay gặp 429 do IP Render dùng chung) thì qua
+   *  proxy trên Vercel (/api/ff-calendar, cache 30 phút) → vẫn lỗi thì dùng bản tốt gần nhất (≤ 12h). */
   async calendar(): Promise<CalEvent[]> {
-    return this.cached('ffcal', 30 * 60_000, async () => {
-      const res = await fetch('https://nfs.faireconomy.media/ff_calendar_thisweek.json', {
-        headers: { 'User-Agent': 'Mozilla/5.0 AppDaoVang' }, signal: AbortSignal.timeout(15_000),
-      });
-      if (!res.ok) throw new Error(`Lịch Forex Factory: HTTP ${res.status}`);
-      const arr: any[] = await res.json();
-      return arr.map((e) => ({
-        title: String(e.title ?? ''), country: String(e.country ?? ''),
-        time: new Date(e.date).toISOString(), impact: String(e.impact ?? ''),
-        forecast: String(e.forecast ?? ''), previous: String(e.previous ?? ''),
-      }));
-    });
+    if (this.calGood && Date.now() - this.calGood.at < 30 * 60_000) return this.calGood.data;
+    if (Date.now() < this.calBackoffUntil && this.calGood) return this.calGood.data;
+    const web = (process.env.CORS_ORIGIN ?? '').split(',')[0].trim().replace(/\/$/, '');
+    const sources = [
+      'https://nfs.faireconomy.media/ff_calendar_thisweek.json',
+      ...(web.startsWith('https://') ? [`${web}/api/ff-calendar`] : []),
+    ];
+    const errs: string[] = [];
+    for (const url of sources) {
+      try {
+        const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 AppDaoVang' }, signal: AbortSignal.timeout(15_000) });
+        if (!res.ok) { errs.push(`${new URL(url).host}: HTTP ${res.status}`); continue; }
+        const arr: any[] = await res.json();
+        if (!Array.isArray(arr)) { errs.push(`${new URL(url).host}: dữ liệu không hợp lệ`); continue; }
+        const data = arr.map((e) => ({
+          title: String(e.title ?? ''), country: String(e.country ?? ''),
+          time: new Date(e.date).toISOString(), impact: String(e.impact ?? ''),
+          forecast: String(e.forecast ?? ''), previous: String(e.previous ?? ''),
+        }));
+        this.calGood = { at: Date.now(), data };
+        return data;
+      } catch (e) {
+        errs.push(`${new URL(url).host}: ${(e as Error).message}`);
+      }
+    }
+    this.calBackoffUntil = Date.now() + 20 * 60_000;
+    if (this.calGood && Date.now() - this.calGood.at < 12 * 3600_000) return this.calGood.data;
+    throw new Error(errs.join(' · '));
   }
 
   // ---------------- Surprise: actual (FRED) vs forecast (FF) ----------------
