@@ -12,7 +12,9 @@ import { atr } from './indicators';
  */
 
 export type Dir = 'BULL' | 'BEAR'; // BULL = luận điểm "vàng tăng", BEAR = "vàng giảm"
-export type Factor = { key: string; name: string; state: string; score: number; detail: string };
+export type Factor = { key: string; name: string; state: string; score: number; detail: string; weight?: number; editable?: boolean };
+/** Lực không nhạy lãi suất (địa chính trị, NHTW mua vàng, năng lượng…) — người dùng tự đánh giá */
+export type NonRateForce = { dir: 'SUPPORT' | 'PRESSURE' | 'NONE'; note: string; setAt: string; expiresAt: string };
 export type Sweep = {
   side: 'SSL' | 'BSL'; // quét thanh khoản dưới (SSL → thiên tăng) / trên (BSL → thiên giảm)
   level: number; levelTime: number; sweepTime: number; extreme: number;
@@ -29,7 +31,8 @@ export type Thesis = {
   structure: { h4: 'TĂNG' | 'GIẢM' | 'CHƯA RÕ'; d1: 'TĂNG' | 'GIẢM' | 'CHƯA RÕ'; lastH4: StructureEvent | null; lastD1: StructureEvent | null };
   liquidity: { bsl: number[]; ssl: number[] };
   sweep: Sweep | null;
-  correlations: { realYield: number | null; dxy: number | null; note: string };
+  correlations: { realYield: number | null; dxy: number | null; rateWeight: number; dxyWeight: number; note: string };
+  nonRate: (NonRateForce & { expired: boolean }) | null;
   plan: {
     watchZone: string; invalidation: number | null; invalidationText: string; macroInvalidation: string;
     slUsd: number | null; riskPct: number; lot: number | null; lossUsd: number | null; lossPct: number | null; overRisk: boolean; target: number | null;
@@ -122,6 +125,7 @@ export function buildThesis(input: {
   macro: MacroSnapshot | null;
   recentTrades: { result: string; closedAt: Date | null }[];
   balance: number | null;
+  nonRate?: NonRateForce | null;
   now?: number;
 }): Thesis {
   const { symbol, price, h1, h4, d1, m15, macro } = input;
@@ -132,14 +136,25 @@ export function buildThesis(input: {
   if (!macro?.fredConfigured) gaps.push('Chưa có FRED_API_KEY → thiếu lợi suất / số liệu thực tế (các yếu tố đó tính 0).');
 
   // ---- Tầng 1–2: vĩ mô (dấu theo luận điểm "vàng GIẢM": hawkish = +) ----
-  type Raw = { key: string; name: string; state: string; bear: number; detail: string };
+  // weight: hệ số tin cậy của mắt xích (1 = đủ điểm, 0.5 = mắt xích đang yếu)
+  type Raw = { key: string; name: string; state: string; bear: number; detail: string; weight: number; editable?: boolean };
   const raw: Raw[] = [];
+  const ry = macro?.rates.real10, y2 = macro?.rates.y2, dx = macro?.dxy;
+  const dr = ry?.change5dBp ?? null, d2 = y2?.change5dBp ?? null, dd = dx?.change5dPct ?? null;
+
+  // Tương quan 60 phiên — chỉ tin đủ 1 điểm khi quan hệ còn ĐÚNG CHIỀU và đủ mạnh (r ≤ −0.2):
+  // giáo trình: tương quan vàng–lợi suất thực từ ~84% (2005–2021) rơi còn ~3–7% (2022–2024).
+  const cRy = ry && isGold ? dailyCorr(d1, ry.history, 60) : null;
+  const cDx = dx && isGold ? dailyCorr(d1, dx.history, 60, true) : null;
+  const wOf = (r: number | null) => (r == null ? 1 : r <= -0.2 ? 1 : 0.5);
+  const rateW = wOf(cRy), dxyW = wOf(cDx);
+  const corrTxt = (r: number | null) => (r == null ? 'chưa đủ dữ liệu' : `r = ${r}`);
 
   // 1. Surprise dữ liệu (7 ngày gần nhất)
   const recentS = (macro?.surprises ?? []).filter((s) => now - Date.parse(s.time) < 7 * 86400_000);
   const hawk = recentS.filter((s) => s.tilt === 'HAWKISH').length, dove = recentS.filter((s) => s.tilt === 'DOVISH').length;
   raw.push({
-    key: 'surprise', name: 'Surprise dữ liệu gần nhất',
+    key: 'surprise', name: 'Surprise dữ liệu gần nhất', weight: 1,
     state: !recentS.length ? 'Chưa có' : hawk > dove ? 'Nóng hơn dự báo (hawkish)' : dove > hawk ? 'Yếu hơn dự báo (dovish)' : 'Trung tính',
     bear: !isGold || !recentS.length ? 0 : Math.sign(hawk - dove),
     detail: recentS.length
@@ -147,34 +162,42 @@ export function buildThesis(input: {
       : 'Tuần này chưa có tin lớn nào ra kèm số thực tế đối chiếu được.',
   });
 
-  // 2. Kỳ vọng lãi suất — đại diện bằng lợi suất 2Y (5 phiên)
-  const y2 = macro?.rates.y2;
-  const d2 = y2?.change5dBp ?? null;
+  // 2. Kênh lãi suất = kỳ vọng lãi suất (2Y) + lợi suất thực 10Y gộp làm MỘT yếu tố
+  //    (hai thước đo này thường cùng chiều — chấm riêng sẽ đếm trùng một nguyên nhân)
+  const sg = (x: number | null, th: number) => (x == null ? 0 : x >= th ? 1 : x <= -th ? -1 : 0);
+  const s2 = sg(d2, 5), sr = sg(dr, 5);
+  const rateDir = Math.sign(s2 + sr); // cùng chiều, hoặc một bên đi ngang → theo bên còn lại; ngược chiều → 0
   raw.push({
-    key: 'rates', name: 'Kỳ vọng lãi suất (lợi suất 2Y, 5 phiên)',
-    state: d2 == null ? 'Thiếu dữ liệu' : d2 >= 5 ? 'Tăng → kỳ vọng hawkish' : d2 <= -5 ? 'Giảm → kỳ vọng dovish' : 'Đi ngang',
-    bear: !isGold || d2 == null ? 0 : d2 >= 5 ? 1 : d2 <= -5 ? -1 : 0,
-    detail: y2?.last ? `2Y ${y2.last.value}% (${y2.last.date}), ${d2! >= 0 ? '+' : ''}${d2} bp sau 5 phiên` : '—',
+    key: 'rateChannel', name: 'Kênh lãi suất (2Y + lợi suất thực 10Y)', weight: rateW,
+    state: d2 == null && dr == null ? 'Thiếu dữ liệu'
+      : s2 !== 0 && sr !== 0 && s2 !== sr ? 'Hai thước đo ngược chiều'
+        : rateDir > 0 ? 'Tăng → bất lợi cho vàng' : rateDir < 0 ? 'Giảm → có lợi cho vàng' : 'Đi ngang',
+    bear: !isGold ? 0 : rateDir,
+    detail: [
+      y2?.last ? `2Y ${y2.last.value}% (${d2! >= 0 ? '+' : ''}${d2} bp/5 phiên, ${y2.last.date})` : '2Y: thiếu',
+      ry?.last ? `thực 10Y ${ry.last.value}% (${dr! >= 0 ? '+' : ''}${dr} bp, ${ry.last.date})` : 'thực 10Y: thiếu',
+      rateW < 1 ? `tương quan vàng–lợi suất thực 60 phiên ${corrTxt(cRy)} (không đúng chiều/đủ mạnh) → chỉ tính ½ điểm` : `tương quan ${corrTxt(cRy)} → tính đủ điểm`,
+    ].join(' · '),
   });
 
-  // 3. Lợi suất thực 10Y
-  const ry = macro?.rates.real10;
-  const dr = ry?.change5dBp ?? null;
+  // 3. DXY
   raw.push({
-    key: 'realYield', name: 'Lợi suất thực 10Y (TIPS)',
-    state: dr == null ? 'Thiếu dữ liệu' : dr >= 5 ? 'Tăng' : dr <= -5 ? 'Giảm' : 'Đi ngang',
-    bear: !isGold || dr == null ? 0 : dr >= 5 ? 1 : dr <= -5 ? -1 : 0,
-    detail: ry?.last ? `${ry.last.value}% (${ry.last.date}), ${dr! >= 0 ? '+' : ''}${dr} bp sau 5 phiên` : '—',
-  });
-
-  // 4. DXY
-  const dx = macro?.dxy;
-  const dd = dx?.change5dPct ?? null;
-  raw.push({
-    key: 'dxy', name: 'DXY',
+    key: 'dxy', name: 'DXY', weight: dxyW,
     state: dd == null ? 'Thiếu dữ liệu' : dd >= 0.3 ? 'Tăng' : dd <= -0.3 ? 'Giảm' : 'Đi ngang',
     bear: !isGold || dd == null ? 0 : dd >= 0.3 ? 1 : dd <= -0.3 ? -1 : 0,
-    detail: dx ? `${dx.value} (${dx.source}${dx.fallback ? `, nguồn dự phòng — số liệu tới ${dx.asOf}, có độ trễ` : ''}), ${dd! >= 0 ? '+' : ''}${dd}% sau 5 phiên` : '—',
+    detail: (dx ? `${dx.value} (${dx.source}${dx.fallback ? `, nguồn dự phòng — số liệu tới ${dx.asOf}, có độ trễ` : ''}), ${dd! >= 0 ? '+' : ''}${dd}% sau 5 phiên` : '—') +
+      (dx ? (dxyW < 1 ? ` · tương quan vàng–DXY ${corrTxt(cDx)} → chỉ tính ½ điểm` : ` · tương quan ${corrTxt(cDx)}`) : ''),
+  });
+
+  // 4. Lực không nhạy lãi suất (người dùng đánh giá — app không tự đoán được địa chính trị/NHTW)
+  const nr = input.nonRate ?? null;
+  const nrExpired = !!nr && Date.parse(nr.expiresAt) < now;
+  const nrDir = nr && !nrExpired ? nr.dir : 'NONE';
+  raw.push({
+    key: 'nonRate', name: 'Lực không nhạy lãi suất (địa chính trị, NHTW mua vàng…)', weight: 1, editable: true,
+    state: !nr ? 'Bạn chưa đánh giá' : nrExpired ? 'Đánh giá đã hết hạn — cần cập nhật' : nrDir === 'SUPPORT' ? 'Đang hỗ trợ vàng' : nrDir === 'PRESSURE' ? 'Đang gây áp lực lên vàng' : 'Không đáng kể',
+    bear: !isGold ? 0 : nrDir === 'SUPPORT' ? -1 : nrDir === 'PRESSURE' ? 1 : 0,
+    detail: nr ? `${nr.note || '(không ghi chú)'} — đánh giá lúc ${nr.setAt.slice(0, 10)}, hiệu lực tới ${nr.expiresAt.slice(0, 10)}` : 'Bấm "Đánh giá" để ghi nhận rủi ro địa chính trị, năng lượng, ngân hàng trung ương mua/bán vàng.',
   });
 
   // ---- Tầng 3: cấu trúc + thanh khoản ----
@@ -182,7 +205,7 @@ export function buildThesis(input: {
   const evD1 = d1.length > 30 ? detectStructure(d1, detectSwings(d1, 2)) : [];
   const tH4 = trendOf(evH4), tD1 = trendOf(evD1);
   raw.push({
-    key: 'structure', name: 'Cấu trúc khung lớn (H4 / D1)',
+    key: 'structure', name: 'Cấu trúc khung lớn (H4 / D1)', weight: 1,
     state: `H4 ${tH4} · D1 ${tD1}`,
     bear: tH4 === 'GIẢM' && tD1 !== 'TĂNG' ? 1 : tH4 === 'TĂNG' && tD1 !== 'GIẢM' ? -1 : 0,
     detail: tH4 === tD1 || tH4 === 'CHƯA RÕ' || tD1 === 'CHƯA RÕ'
@@ -196,18 +219,18 @@ export function buildThesis(input: {
   // điểm cho từng luận điểm
   const score = (dir: Dir) => {
     const s = dir === 'BEAR' ? 1 : -1;
-    const base = raw.reduce((sum, f) => sum + f.bear * s, 0);
+    const base = raw.reduce((sum, f) => sum + f.bear * f.weight * s, 0);
     const sw = sweepValid && ((dir === 'BULL' && sweep!.side === 'SSL') || (dir === 'BEAR' && sweep!.side === 'BSL')) ? 1 : 0;
     return { base, sw, total: base + sw };
   };
   const bull = score('BULL'), bear = score('BEAR');
   const dir: Dir | null = bull.total > bear.total ? 'BULL' : bear.total > bull.total ? 'BEAR' : null;
   const pick = dir === 'BULL' ? bull : dir === 'BEAR' ? bear : bull;
-  const total = dir ? pick.total : Math.max(bull.total, bear.total);
+  const total = Math.round((dir ? pick.total : Math.max(bull.total, bear.total)) * 2) / 2;
   const grade: Thesis['grade'] = !dir || total <= 0 ? 'KHÔNG CÓ LUẬN ĐIỂM' : total >= 4 ? 'MẠNH' : 'TRUNG BÌNH';
   const sgn = dir === 'BULL' ? -1 : 1;
 
-  const factors: Factor[] = raw.map((f) => ({ key: f.key, name: f.name, state: f.state, score: dir ? f.bear * sgn : 0, detail: f.detail }));
+  const factors: Factor[] = raw.map((f) => ({ key: f.key, name: f.name, state: f.state, score: dir ? f.bear * f.weight * sgn : 0, detail: f.detail, weight: f.weight, editable: f.editable }));
   factors.push({
     key: 'sweep', name: 'Sweep + CHoCH/BOS xác nhận',
     state: !sweep ? 'Chưa có' : sweepValid ? `Có — quét ${sweep.side} rồi ${sweep.confirm!.type} ${sweep.confirm!.tf}` : !sweep.closeBack ? 'Chưa — chỉ có bóng nến, chưa đóng cửa quay lại' : !sweep.confirm ? 'Chưa — chưa có CHoCH/BOS xác nhận' : 'Quá cũ (>48h)',
@@ -231,13 +254,11 @@ export function buildThesis(input: {
   ];
   const mustStandAside = standAside.some((s) => s.active);
 
-  // ---- tương quan (cảnh báo "chế độ" như phần mở đầu giáo trình) ----
-  const cRy = ry && isGold ? dailyCorr(d1, ry.history, 60) : null;
-  const cDx = dx && isGold ? dailyCorr(d1, dx.history, 60, true) : null;
-  const weak = [cRy != null && Math.abs(cRy) < 0.2 ? 'lợi suất thực' : null, cDx != null && Math.abs(cDx) < 0.2 ? 'DXY' : null].filter(Boolean);
+  // ---- ghi chú tương quan ----
+  const weak = [rateW < 1 && cRy != null ? 'lợi suất thực' : null, dxyW < 1 && cDx != null ? 'DXY' : null].filter(Boolean);
   const corrNote = cRy == null && cDx == null ? 'Chưa đủ dữ liệu để đo tương quan.'
-    : weak.length ? `Tương quan 60 phiên giữa vàng và ${weak.join(', ')} đang yếu (|r| < 0.2) — mắt xích này hiện ít tác dụng, đừng đặt nặng điểm của nó.`
-      : 'Tương quan 60 phiên của vàng với lợi suất thực / DXY còn rõ — các mắt xích vĩ mô đang hoạt động.';
+    : weak.length ? `Tương quan 60 phiên giữa vàng và ${weak.join(', ')} đang yếu hoặc sai chiều — mắt xích đó chỉ được tính ½ điểm.`
+      : 'Tương quan 60 phiên của vàng với lợi suất thực và DXY còn đúng chiều — các mắt xích vĩ mô tính đủ điểm.';
 
   // ---- kế hoạch (Phụ lục 4 — Phần C) ----
   const liq = h1.length ? liquidityPools(h4.length > 30 ? h4 : h1, price) : { bsl: [], ssl: [] };
@@ -290,11 +311,12 @@ export function buildThesis(input: {
     symbol: symbol.toUpperCase(), time: new Date(now).toISOString(), price: r2(price),
     dir, dirLabel: dir === 'BULL' ? 'Vàng nghiêng TĂNG' : dir === 'BEAR' ? 'Vàng nghiêng GIẢM' : 'Không nghiêng chiều nào',
     score: total, grade, factors,
-    altScore: dir === 'BULL' ? bear.total : dir === 'BEAR' ? bull.total : total,
+    altScore: Math.round((dir === 'BULL' ? bear.total : dir === 'BEAR' ? bull.total : total) * 2) / 2,
     standAside, mustStandAside,
     structure: { h4: tH4, d1: tD1, lastH4: evH4[evH4.length - 1] ?? null, lastD1: evD1[evD1.length - 1] ?? null },
     liquidity: liq, sweep,
-    correlations: { realYield: cRy, dxy: cDx, note: corrNote },
+    correlations: { realYield: cRy, dxy: cDx, rateWeight: rateW, dxyWeight: dxyW, note: corrNote },
+    nonRate: nr ? { ...nr, expired: nrExpired } : null,
     plan, dataGaps: gaps,
   };
 }
@@ -303,7 +325,7 @@ export function buildThesis(input: {
 export function thesisToText(t: Thesis): string {
   const L: string[] = [];
   L.push(`BẢNG CHẤM ĐIỂM LUẬN ĐIỂM (Bài 15 giáo trình, do hệ thống tính): ${t.dirLabel} — tổng ${t.score >= 0 ? '+' : ''}${t.score} → ${t.grade}${t.dir ? ` (luận điểm ngược lại: ${t.altScore >= 0 ? '+' : ''}${t.altScore})` : ''}`);
-  for (const f of t.factors) L.push(`- ${f.name}: ${f.state} [${f.score >= 0 ? '+' : ''}${f.score}] — ${f.detail}`);
+  for (const f of t.factors) L.push(`- ${f.name}: ${f.state} [${f.score >= 0 ? '+' : ''}${f.score}${f.weight != null && f.weight < 1 ? ', mắt xích yếu nên chỉ tính ½' : ''}] — ${f.detail}`);
   L.push(`Cấu trúc: H4 ${t.structure.h4}, D1 ${t.structure.d1}. BSL gần nhất: ${t.liquidity.bsl.join(', ') || 'không có'}; SSL gần nhất: ${t.liquidity.ssl.join(', ') || 'không có'}.`);
   L.push(`Tương quan: ${t.correlations.note}`);
   const act = t.standAside.filter((s) => s.active);

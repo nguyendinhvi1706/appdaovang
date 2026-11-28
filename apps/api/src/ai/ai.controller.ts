@@ -1,11 +1,22 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Request, UseGuards } from '@nestjs/common';
-import { IsArray, IsIn, IsOptional, IsString } from 'class-validator';
+import { IsArray, IsIn, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { AiService, ChatMessage } from './ai.service';
 
 class ChatDto {
   @IsArray()
   messages: ChatMessage[];
+}
+
+class NonRateDto {
+  @IsIn(['SUPPORT', 'PRESSURE', 'NONE'])
+  dir: 'SUPPORT' | 'PRESSURE' | 'NONE';
+
+  @IsOptional() @IsString()
+  note?: string;
+
+  @IsOptional() @IsInt() @Min(1) @Max(30)
+  days?: number;
 }
 
 class CreateSetupDto {
@@ -33,6 +44,17 @@ export class AiController {
   @Get('thesis/:symbol')
   thesis(@Request() req: any, @Param('symbol') symbol: string) {
     return this.svc.thesis(req.user.id, symbol);
+  }
+
+  /** Lực không nhạy lãi suất (địa chính trị, NHTW mua vàng…) — người dùng tự đánh giá */
+  @Get('non-rate')
+  getNonRate(@Request() req: any) {
+    return this.svc.getNonRate(req.user.id);
+  }
+
+  @Post('non-rate')
+  setNonRate(@Request() req: any, @Body() dto: NonRateDto) {
+    return this.svc.setNonRate(req.user.id, dto.dir, dto.note ?? '', Number(dto.days ?? 7));
   }
 
   @Get('journal-insights')

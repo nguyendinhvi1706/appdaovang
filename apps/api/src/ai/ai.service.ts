@@ -6,7 +6,7 @@ import { TelegramService } from '../telegram/telegram.service';
 import { atr, Candle, ema, rsi, swingLevels } from './indicators';
 import { llmChat, LlmError, LlmMessage } from './llm';
 import { buildFacts, Facts, factsToText, validateReply } from './analysis';
-import { buildThesis, Thesis, thesisToText } from './thesis';
+import { buildThesis, NonRateForce, Thesis, thesisToText } from './thesis';
 import { MacroService } from '../market/macro.service';
 import { detectStructure, detectSwings, Swing } from '../smc/smc.engine';
 // Dùng chung hàm với Backtest — bảo đảm logic chạy thật ĐÚNG BẰNG logic đã được đo lường
@@ -281,7 +281,7 @@ export class AiService implements OnModuleInit {
     const key = `${userId}:${sym}`;
     const hit = this.thesisCache.get(key);
     if (hit && Date.now() - hit.at < 120_000) return hit.data;
-    const [h1, h4, d1, m15, spot, macro, trades, acc] = await Promise.all([
+    const [h1, h4, d1, m15, spot, macro, trades, acc, nonRate] = await Promise.all([
       this.market.candles(sym, '1h').catch(() => [] as Candle[]),
       this.market.candles(sym, '4h').catch(() => [] as Candle[]),
       this.market.candles(sym, '1d').catch(() => [] as Candle[]),
@@ -290,6 +290,7 @@ export class AiService implements OnModuleInit {
       this.macro.snapshot().catch(() => null),
       this.prisma.journalEntry.findMany({ where: { userId, result: { in: ['WIN', 'LOSS'] } }, orderBy: { closedAt: 'desc' }, take: 5, select: { result: true, closedAt: true } }).catch(() => []),
       this.prisma.mt5Account.findMany({ where: { userId } }).then((a) => a.find((x) => x.isDefault) ?? a[0] ?? null).catch(() => null),
+      this.getNonRate(userId),
     ]);
     const price = spot?.price ?? (h1.length ? h1[h1.length - 1].close : null);
     if (price == null) throw new ServiceUnavailableException(`Không lấy được giá ${sym}.`);
@@ -297,9 +298,33 @@ export class AiService implements OnModuleInit {
       symbol: sym, price, h1, h4, d1, m15, macro,
       recentTrades: trades.map((t: any) => ({ result: String(t.result), closedAt: t.closedAt })),
       balance: acc?.balance && acc.balance > 0 ? acc.balance : null,
+      nonRate,
     });
     this.thesisCache.set(key, { at: Date.now(), data });
     return data;
+  }
+
+  // ---- Lực không nhạy lãi suất: người dùng tự đánh giá, lưu trong AppSetting theo từng người ----
+  async getNonRate(userId: string): Promise<NonRateForce | null> {
+    const row = await this.prisma.appSetting.findUnique({ where: { key: `nonrate:${userId}` } }).catch(() => null);
+    if (!row) return null;
+    try { return JSON.parse(row.value) as NonRateForce; } catch { return null; }
+  }
+
+  async setNonRate(userId: string, dir: NonRateForce['dir'], note: string, days: number) {
+    const now = new Date();
+    const v: NonRateForce = {
+      dir, note: (note ?? '').slice(0, 300),
+      setAt: now.toISOString(),
+      expiresAt: new Date(now.getTime() + Math.min(Math.max(days || 7, 1), 30) * 86400_000).toISOString(),
+    };
+    await this.prisma.appSetting.upsert({
+      where: { key: `nonrate:${userId}` },
+      create: { key: `nonrate:${userId}`, value: JSON.stringify(v) },
+      update: { value: JSON.stringify(v) },
+    });
+    for (const k of [...this.thesisCache.keys()]) if (k.startsWith(`${userId}:`)) this.thesisCache.delete(k);
+    return v;
   }
 
   async chat(userId: string, messages: ChatMessage[]) {

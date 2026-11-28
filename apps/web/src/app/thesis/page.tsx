@@ -82,7 +82,7 @@ export default function ThesisPage() {
       {t && (
         <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
           <div className="lg:col-span-3 space-y-4">
-            <ThesisCard t={t} />
+            <ThesisCard t={t} onChanged={load} />
             <div className="card">
               <h2 className="font-semibold mb-2">Checklist (Bài 15) — hệ thống tự trả lời</h2>
               <ol className="space-y-2">
