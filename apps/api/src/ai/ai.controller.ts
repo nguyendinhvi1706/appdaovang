@@ -46,6 +46,23 @@ export class AiController {
     return this.svc.thesis(req.user.id, symbol);
   }
 
+  /** Backtest bảng điểm ~2 năm (chạy nền vài phút) — GET xem trạng thái/kết quả, POST để chạy */
+  @Get('thesis-backtest')
+  thesisBacktest() {
+    return this.svc.thesisBacktestStatus();
+  }
+
+  @Post('thesis-backtest/run')
+  runThesisBacktest() {
+    return this.svc.startThesisBacktest();
+  }
+
+  /** Nhật ký forward test: bản chụp mỗi ngày + tỉ lệ đúng theo mức luận điểm */
+  @Get('thesis-log')
+  thesisLog(@Request() req: any) {
+    return this.svc.thesisLog(req.user.id);
+  }
+
   /** Lực không nhạy lãi suất (địa chính trị, NHTW mua vàng…) — người dùng tự đánh giá */
   @Get('non-rate')
   getNonRate(@Request() req: any) {

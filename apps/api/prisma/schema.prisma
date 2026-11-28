@@ -184,3 +184,29 @@ model AiSetup {
   triggeredAt DateTime?
   closedAt    DateTime?
 }
+
+/// Nhật ký forward test bảng chấm điểm Bài 15: mỗi ngày giao dịch lưu 1 bản chụp trước phiên Âu,
+/// sau 1/3/5 ngày giao dịch tự chấm luận điểm đúng hay sai.
+model ThesisLog {
+  id           String    @id @default(cuid())
+  userId       String
+  symbol       String
+  tradeDate    String    // YYYY-MM-DD (UTC) của ngày chấm điểm
+  createdAt    DateTime  @default(now())
+  price        Float
+  dir          String?   // BULL | BEAR | null
+  score        Float
+  grade        String
+  standAside   Boolean
+  invalidation Float?
+  target       Float?
+  factors      Json
+  ret1         Float?    // % theo chiều luận điểm sau 1 ngày giao dịch
+  ret3         Float?
+  ret5         Float?
+  outcome      String?   // MỤC TIÊU | VÔ HIỆU | CHƯA CHẠM
+  resolvedAt   DateTime?
+
+  @@unique([userId, symbol, tradeDate])
+  @@index([userId, createdAt])
+}

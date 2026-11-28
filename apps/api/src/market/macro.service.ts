@@ -197,10 +197,10 @@ export class MacroService implements OnModuleInit {
   }
 
   // ---------------- DXY ----------------
-  private static readonly DXY_W: [string, number][] = [
+  static readonly DXY_W: [string, number][] = [
     ['EURUSD', -0.576], ['USDJPY', 0.136], ['GBPUSD', -0.119], ['USDCAD', 0.091], ['USDSEK', 0.042], ['USDCHF', 0.036],
   ];
-  private static dxyFrom(px: Record<string, number>): number | null {
+  static dxyFrom(px: Record<string, number>): number | null {
     let v = 50.14348112;
     for (const [s, w] of MacroService.DXY_W) {
       if (!px[s]) return null;
@@ -253,6 +253,11 @@ export class MacroService implements OnModuleInit {
     if (!h.length) return null;
     const last = h[h.length - 1], prev = h[h.length - 6];
     return { value: last.value, change5dPct: prev ? +(((last.value / prev.value) - 1) * 100).toFixed(2) : null, history: h.slice(-120), source: 'FRED broad USD', asOf: last.date, fallback: true };
+  }
+
+  /** Lịch sử dài cho backtest (mặc định ~3 năm quan sát) */
+  fredHistory(id: string, limit = 800): Promise<SeriesPoint[]> {
+    return this.fredObs(id, limit);
   }
 
   // ---------------- tổng hợp ----------------

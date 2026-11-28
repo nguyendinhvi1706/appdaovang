@@ -74,28 +74,28 @@ export function findSweep(h1: Candle[], m15: Candle[], lookbackBars = 48, lb = 3
   const start = Math.max(0, h1.length - lookbackBars);
   let best: Sweep | null = null;
 
-  for (let i = start; i < h1.length; i++) {
-    const c = h1[i];
-    for (const s of sw) {
-      if (s.index + lb >= i) continue; // điều kiện 1: swing phải đã hình thành rõ trước nến quét
-      if (h1.slice(s.index + 1, i).some((x) => (s.kind === 'low' ? x.low < s.price : x.high > s.price))) continue; // vùng đã bị chạm trước đó → không còn "nguyên"
-      const isSSL = s.kind === 'low' && c.low < s.price;
-      const isBSL = s.kind === 'high' && c.high > s.price;
-      if (!isSSL && !isBSL) continue;
-      // điều kiện 2: đóng cửa quay lại trong vùng (nến quét hoặc 2 nến sau)
-      const win = h1.slice(i, i + 3);
-      const backIdx = win.findIndex((x) => (isSSL ? x.close > s.price : x.close < s.price));
-      const closeBack = backIdx >= 0;
-      const extreme = isSSL ? Math.min(...win.map((x) => x.low)) : Math.max(...win.map((x) => x.high));
-      // điều kiện 3: cấu trúc cùng chiều sau cú quét
-      const want = isSSL ? 'bull' : 'bear';
-      const after = (ev: StructureEvent[]) => ev.find((e) => e.time > c.time && e.direction === want);
-      const m = after(evM15), h = after(evH1);
-      const confirm = m ? { type: m.type, tf: 'M15' as const, time: m.time, price: r2(m.price) }
-        : h ? { type: h.type, tf: 'H1' as const, time: h.time, price: r2(h.price) } : null;
-      const cand: Sweep = { side: isSSL ? 'SSL' : 'BSL', level: r2(s.price), levelTime: s.time, sweepTime: c.time, extreme: r2(extreme), closeBack, confirm };
-      if (!best || cand.sweepTime >= best.sweepTime) best = cand;
+  for (const s of sw) {
+    // Nến quét = nến ĐẦU TIÊN vượt qua swing (trước đó vùng còn "nguyên"). Swing là cực trị trong ±lb
+    // nến nên không nến nào trong lb nến kế tiếp vượt được nó → điều kiện 1 (vùng rõ từ trước) tự thỏa.
+    let i = -1;
+    for (let j = s.index + 1; j < h1.length; j++) {
+      if (s.kind === 'low' ? h1[j].low < s.price : h1[j].high > s.price) { i = j; break; }
     }
+    if (i < start || i < 0 || s.index + lb >= i) continue;
+    const c = h1[i];
+    const isSSL = s.kind === 'low';
+    // điều kiện 2: đóng cửa quay lại trong vùng (nến quét hoặc 2 nến sau)
+    const win = h1.slice(i, i + 3);
+    const closeBack = win.some((x) => (isSSL ? x.close > s.price : x.close < s.price));
+    const extreme = isSSL ? Math.min(...win.map((x) => x.low)) : Math.max(...win.map((x) => x.high));
+    // điều kiện 3: cấu trúc cùng chiều sau cú quét
+    const want = isSSL ? 'bull' : 'bear';
+    const after = (ev: StructureEvent[]) => ev.find((e) => e.time > c.time && e.direction === want);
+    const m = after(evM15), h = after(evH1);
+    const confirm = m ? { type: m.type, tf: 'M15' as const, time: m.time, price: r2(m.price) }
+      : h ? { type: h.type, tf: 'H1' as const, time: h.time, price: r2(h.price) } : null;
+    const cand: Sweep = { side: isSSL ? 'SSL' : 'BSL', level: r2(s.price), levelTime: s.time, sweepTime: c.time, extreme: r2(extreme), closeBack, confirm };
+    if (!best || cand.sweepTime >= best.sweepTime) best = cand;
   }
   return best;
 }
@@ -127,7 +127,10 @@ export function buildThesis(input: {
   balance: number | null;
   nonRate?: NonRateForce | null;
   now?: number;
+  /** Tham số cho backtest: ngưỡng (bp, %DXY), có giảm ½ theo tương quan không, có tách 2Y/lợi suất thực như cách cũ không */
+  params?: { bpTh?: number; dxyTh?: number; corrWeight?: boolean; separateRates?: boolean };
 }): Thesis {
+  const P = { bpTh: 5, dxyTh: 0.3, corrWeight: true, separateRates: false, ...(input.params ?? {}) };
   const { symbol, price, h1, h4, d1, m15, macro } = input;
   const now = input.now ?? Date.now();
   const gaps: string[] = [];
@@ -146,7 +149,7 @@ export function buildThesis(input: {
   // giáo trình: tương quan vàng–lợi suất thực từ ~84% (2005–2021) rơi còn ~3–7% (2022–2024).
   const cRy = ry && isGold ? dailyCorr(d1, ry.history, 60) : null;
   const cDx = dx && isGold ? dailyCorr(d1, dx.history, 60, true) : null;
-  const wOf = (r: number | null) => (r == null ? 1 : r <= -0.2 ? 1 : 0.5);
+  const wOf = (r: number | null) => (!P.corrWeight || r == null ? 1 : r <= -0.2 ? 1 : 0.5);
   const rateW = wOf(cRy), dxyW = wOf(cDx);
   const corrTxt = (r: number | null) => (r == null ? 'chưa đủ dữ liệu' : `r = ${r}`);
 
@@ -165,8 +168,8 @@ export function buildThesis(input: {
   // 2. Kênh lãi suất = kỳ vọng lãi suất (2Y) + lợi suất thực 10Y gộp làm MỘT yếu tố
   //    (hai thước đo này thường cùng chiều — chấm riêng sẽ đếm trùng một nguyên nhân)
   const sg = (x: number | null, th: number) => (x == null ? 0 : x >= th ? 1 : x <= -th ? -1 : 0);
-  const s2 = sg(d2, 5), sr = sg(dr, 5);
-  const rateDir = Math.sign(s2 + sr); // cùng chiều, hoặc một bên đi ngang → theo bên còn lại; ngược chiều → 0
+  const s2 = sg(d2, P.bpTh), sr = sg(dr, P.bpTh);
+  const rateDir = P.separateRates ? s2 + sr : Math.sign(s2 + sr); // separateRates: cách cũ, đếm trùng 2 điểm // cùng chiều, hoặc một bên đi ngang → theo bên còn lại; ngược chiều → 0
   raw.push({
     key: 'rateChannel', name: 'Kênh lãi suất (2Y + lợi suất thực 10Y)', weight: rateW,
     state: d2 == null && dr == null ? 'Thiếu dữ liệu'
@@ -183,8 +186,8 @@ export function buildThesis(input: {
   // 3. DXY
   raw.push({
     key: 'dxy', name: 'DXY', weight: dxyW,
-    state: dd == null ? 'Thiếu dữ liệu' : dd >= 0.3 ? 'Tăng' : dd <= -0.3 ? 'Giảm' : 'Đi ngang',
-    bear: !isGold || dd == null ? 0 : dd >= 0.3 ? 1 : dd <= -0.3 ? -1 : 0,
+    state: dd == null ? 'Thiếu dữ liệu' : dd >= P.dxyTh ? 'Tăng' : dd <= -P.dxyTh ? 'Giảm' : 'Đi ngang',
+    bear: !isGold || dd == null ? 0 : dd >= P.dxyTh ? 1 : dd <= -P.dxyTh ? -1 : 0,
     detail: (dx ? `${dx.value} (${dx.source}${dx.fallback ? `, nguồn dự phòng — số liệu tới ${dx.asOf}, có độ trễ` : ''}), ${dd! >= 0 ? '+' : ''}${dd}% sau 5 phiên` : '—') +
       (dx ? (dxyW < 1 ? ` · tương quan vàng–DXY ${corrTxt(cDx)} → chỉ tính ½ điểm` : ` · tương quan ${corrTxt(cDx)}`) : ''),
   });

@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import AppShell from '@/components/AppShell';
 import ThesisCard, { Thesis } from '@/components/ThesisCard';
+import VerifyPanel from '@/components/VerifyPanel';
 import { api } from '@/lib/api';
 
 type Pt = { date: string; value: number };
@@ -152,6 +153,7 @@ export default function ThesisPage() {
                 </div>
               ))}
             </div>
+            <VerifyPanel />
             <p className="text-[11px] text-gray-500 px-1">Điểm số không phải công thức khoa học — giá trị của nó là buộc bạn viết ra các yếu tố mâu thuẫn. Tài liệu học tập, không phải khuyến nghị đầu tư.</p>
           </div>
         </div>
