@@ -10,7 +10,7 @@ type Cal = { title: string; time: string; impact: string; forecast: string; prev
 type Macro = {
   time: string; fredConfigured: boolean;
   rates: { y10: Rate; real10: Rate; breakeven10: Rate; y2: Rate };
-  dxy: { value: number; change5dPct: number | null; source: string } | null;
+  dxy: { value: number; change5dPct: number | null; source: string; asOf: string; fallback: boolean } | null;
   surprises: { title: string; time: string; forecast: number; actual: number; unit: string; diff: number; tilt: string }[];
   upcoming: Cal[]; recent: Cal[]; errors: string[];
 };
@@ -106,7 +106,8 @@ export default function ThesisPage() {
                   <RateTile r={m.rates.real10} label="Lợi suất thực 10Y (TIPS)" hint="cần FRED_API_KEY" />
                   <RateTile r={m.rates.breakeven10} label="Breakeven 10Y" hint="cần FRED_API_KEY" />
                   <div className="rounded-lg bg-panel border border-border p-2.5 col-span-2">
-                    <div className="text-[11px] text-gray-500">DXY {m.dxy ? `(${m.dxy.source})` : ''}</div>
+                    <div className="text-[11px] text-gray-500">DXY {m.dxy ? `(${m.dxy.source} · ${m.dxy.asOf})` : ''}</div>
+                    {m.dxy?.fallback && <div className="text-[10px] text-yellow-400">Đang dùng nguồn dự phòng (có độ trễ) — DXY thật sẽ có sau 1–2 phút khi server vừa khởi động.</div>}
                     <div className="flex items-baseline gap-1.5 mt-0.5">
                       <span className="text-lg font-bold tabular-nums">{m.dxy?.value ?? '—'}</span>
                       {m.dxy?.change5dPct != null && <span className={`text-xs tabular-nums ${arrowCls(m.dxy.change5dPct, 0.3)}`}>{arrow(m.dxy.change5dPct, 0.3)} {sign(m.dxy.change5dPct)}% / 5 phiên</span>}

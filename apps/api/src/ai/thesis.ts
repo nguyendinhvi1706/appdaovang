@@ -174,7 +174,7 @@ export function buildThesis(input: {
     key: 'dxy', name: 'DXY',
     state: dd == null ? 'Thiếu dữ liệu' : dd >= 0.3 ? 'Tăng' : dd <= -0.3 ? 'Giảm' : 'Đi ngang',
     bear: !isGold || dd == null ? 0 : dd >= 0.3 ? 1 : dd <= -0.3 ? -1 : 0,
-    detail: dx ? `${dx.value} (${dx.source}), ${dd! >= 0 ? '+' : ''}${dd}% sau 5 phiên` : '—',
+    detail: dx ? `${dx.value} (${dx.source}${dx.fallback ? `, nguồn dự phòng — số liệu tới ${dx.asOf}, có độ trễ` : ''}), ${dd! >= 0 ? '+' : ''}${dd}% sau 5 phiên` : '—',
   });
 
   // ---- Tầng 3: cấu trúc + thanh khoản ----
@@ -216,7 +216,7 @@ export function buildThesis(input: {
   });
 
   // ---- 3 tình huống bắt buộc đứng ngoài ----
-  const contradiction = isGold && dr != null && dd != null && Math.abs(dr) >= 5 && Math.abs(dd) >= 0.3 && Math.sign(dr) !== Math.sign(dd);
+  const contradiction = isGold && !dx?.fallback && dr != null && dd != null && Math.abs(dr) >= 5 && Math.abs(dd) >= 0.3 && Math.sign(dr) !== Math.sign(dd);
   const nearNews = (macro?.upcoming ?? []).concat(macro?.recent ?? []).find((e) => {
     const t = Date.parse(e.time);
     return t - now < 30 * 60_000 && now - t < 15 * 60_000;

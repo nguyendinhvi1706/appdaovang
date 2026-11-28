@@ -18,7 +18,7 @@ export type Surprise = {
   title: string; time: string; forecast: number; actual: number; unit: '%' | 'K';
   diff: number; tilt: 'HAWKISH' | 'DOVISH' | 'ĐÚNG DỰ BÁO'; fredSeries: string;
 };
-export type Dxy = { value: number; change5dPct: number | null; history: SeriesPoint[]; source: 'ICE-6 cặp' | 'FRED broad USD' } | null;
+export type Dxy = { value: number; change5dPct: number | null; history: SeriesPoint[]; source: 'ICE-6 cặp' | 'FRED broad USD'; asOf: string; fallback: boolean } | null;
 
 export type MacroSnapshot = {
   time: string;
@@ -67,7 +67,7 @@ export class MacroService implements OnModuleInit {
 
   onModuleInit() {
     // Tính lịch sử DXY nền, giãn cách để không vượt 8 request/phút của Twelve Data free
-    setTimeout(() => this.refreshDxyHistory().catch(() => {}), 20_000);
+    setTimeout(() => this.refreshDxyHistory().catch(() => {}), 5_000);
     setInterval(() => this.refreshDxyHistory().catch(() => {}), 12 * 3600_000);
   }
 
@@ -246,18 +246,28 @@ export class MacroService implements OnModuleInit {
         else hist.push({ date: today, value: now });
       }
       const last = hist[hist.length - 1], prev = hist[hist.length - 6];
-      return { value: last.value, change5dPct: prev ? +(((last.value / prev.value) - 1) * 100).toFixed(2) : null, history: hist.slice(-120), source: 'ICE-6 cặp' };
+      return { value: last.value, change5dPct: prev ? +(((last.value / prev.value) - 1) * 100).toFixed(2) : null, history: hist.slice(-120), source: 'ICE-6 cặp', asOf: last.date, fallback: false };
     }
     // Dự phòng khi chưa tính xong: chỉ số USD rộng của Fed (công bố chậm vài ngày)
     const h = await this.fredObs('DTWEXBGS', 200).catch(() => []);
     if (!h.length) return null;
     const last = h[h.length - 1], prev = h[h.length - 6];
-    return { value: last.value, change5dPct: prev ? +(((last.value / prev.value) - 1) * 100).toFixed(2) : null, history: h.slice(-120), source: 'FRED broad USD' };
+    return { value: last.value, change5dPct: prev ? +(((last.value / prev.value) - 1) * 100).toFixed(2) : null, history: h.slice(-120), source: 'FRED broad USD', asOf: last.date, fallback: true };
   }
 
   // ---------------- tổng hợp ----------------
+  private snap: { at: number; ttl: number; data: MacroSnapshot } | null = null;
+
   async snapshot(): Promise<MacroSnapshot> {
-    return this.cached('macro:snapshot', 5 * 60_000, async () => {
+    if (this.snap && Date.now() - this.snap.at < this.snap.ttl) return this.snap.data;
+    const data = await this.buildSnapshot();
+    // DXY dự phòng (chưa tính xong DXY thật sau khi server khởi động) → chỉ giữ 1 phút
+    this.snap = { at: Date.now(), ttl: data.dxy?.fallback ? 60_000 : 5 * 60_000, data };
+    return data;
+  }
+
+  private async buildSnapshot(): Promise<MacroSnapshot> {
+    {
       const errors: string[] = [];
       const safe = <T>(p: Promise<T>, label: string): Promise<T | null> =>
         p.catch((e) => { errors.push(`${label}: ${(e as Error).message}`); return null; });
@@ -285,6 +295,6 @@ export class MacroService implements OnModuleInit {
         recent: usdHigh.filter((e) => Date.parse(e.time) <= now).slice(-8).reverse(),
         errors,
       };
-    });
+    }
   }
 }
