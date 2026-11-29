@@ -151,7 +151,8 @@ export class TelegramService implements OnModuleInit {
     const chatId = await this.chatIdOf(userId);
     if (!chatId) return;
     const dirIcon = setup.direction === 'BUY' ? '🟢 BUY' : '🔴 SELL';
-    const methodLabel = setup.source.startsWith('SK') ? 'SK System (Fibonacci)'
+    const methodLabel = setup.source === 'THESIS' ? 'Luận điểm Bài 15 (quét thanh khoản + CHoCH đã xác nhận) — chờ giá hồi về entry'
+      : setup.source.startsWith('SK') ? 'SK System (Fibonacci)'
       : setup.source.startsWith('ICT') ? 'ICT (quét thanh khoản + Killzone) ⚠️ chưa kiểm chứng backtest'
       : setup.source.startsWith('SMC') ? 'SMC (Order Block/FVG)' : setup.source;
     const reasonShort = this.esc(setup.reasoning).slice(0, 400);
@@ -168,6 +169,12 @@ export class TelegramService implements OnModuleInit {
     await this.sendMessage(chatId, text);
   }
 
+  /** Gửi tin tuỳ ý cho người dùng đã nối Telegram (HTML) */
+  async sendToUser(userId: string, html: string) {
+    const chatId = await this.chatIdOf(userId);
+    if (chatId) await this.sendMessage(chatId, html);
+  }
+
   async notifySetupEvent(
     userId: string,
     setup: { symbol: string; direction: string; entry: number; sl: number; tp: number },
@@ -177,7 +184,7 @@ export class TelegramService implements OnModuleInit {
     if (!chatId) return;
     const dirIcon = setup.direction === 'BUY' ? '🟢 BUY' : '🔴 SELL';
     const meta: Record<string, { icon: string; title: string }> = {
-      RUNNING: { icon: '🚀', title: 'ĐÃ KHỚP ENTRY' },
+      RUNNING: { icon: '🚀', title: 'ĐÃ KHỚP ENTRY (giá chạm vùng vào lệnh)' },
       WIN: { icon: '🎉', title: 'THẮNG — chạm Take Profit' },
       LOSS: { icon: '💔', title: 'THUA — chạm Stop Loss' },
     };

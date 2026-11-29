@@ -53,6 +53,16 @@ Nguyên tắc:
 - Trả lời ngắn gọn, có cấu trúc, dùng số liệu cụ thể.
 - Cuối phân tích luôn ghi: "⚠️ Đây là phân tích tham khảo, không phải lời khuyên đầu tư."`;
 
+/** Trả về lý do KHÔNG được vào lệnh theo luận điểm (null = được phép). */
+function thesisGate(t: Thesis | null, direction: 'BUY' | 'SELL' | null): string | null {
+  if (!t) return null; // không tính được luận điểm (thiếu dữ liệu) → không chặn
+  if (t.mustStandAside) return `Bắt buộc đứng ngoài: ${t.standAside.filter((s) => s.active).map((s) => s.rule).join(', ')}.`;
+  if (!t.dir || t.grade === 'KHÔNG CÓ LUẬN ĐIỂM') return `Không có luận điểm (điểm ${t.score}) — đứng ngoài.`;
+  const want = t.dir === 'BULL' ? 'BUY' : 'SELL';
+  if (direction && direction !== want) return `Ngược luận điểm: bảng điểm đang ${t.dirLabel.toLowerCase()} (${t.score > 0 ? '+' : ''}${t.score}).`;
+  return null;
+}
+
 /** Các con số dạng giá / lot trong bảng chấm điểm — để bộ soát chấp nhận khi AI trích dẫn */
 function thesisNumbers(t: Thesis): { prices: number[]; lots: number[] } {
   const prices: number[] = [t.price, ...t.liquidity.bsl, ...t.liquidity.ssl];
@@ -168,6 +178,14 @@ export class AiService implements OnModuleInit {
       const open = allOpen.filter((o) => o.userId === u.id).map((o) => ({ symbol: o.symbol as string, source: o.source as string }));
       const hasOpen = (symbol: string, method: 'SMC' | 'SK' | 'ICT') =>
         open.some((o) => o.symbol === symbol.toUpperCase() && o.source.startsWith(method));
+
+      // Setup theo luận điểm (vàng): chỉ khi đã có quét + CHoCH/BOS cùng chiều
+      if (!open.some((o) => o.symbol === 'XAUUSD' && o.source === 'THESIS')) {
+        try {
+          const r: any = await this.createThesisSetup(u.id, 'XAUUSD');
+          if (r?.noTrade) noTrade++; else created++;
+        } catch { errored++; }
+      } else skippedOpen++;
 
       for (const symbol of symbols) {
         for (const method of ['SMC', 'SK', 'ICT'] as const) {
@@ -427,6 +445,62 @@ export class AiService implements OnModuleInit {
     const byGrade = Object.fromEntries(grades.map((g) => [g, aggregate(done.filter((l) => l.grade === g && !l.standAside) as any)]));
     const traded = aggregate(done.filter((l) => l.grade !== 'KHÔNG CÓ LUẬN ĐIỂM' && !l.standAside) as any);
     return { logs: logs.slice(0, 40), total: logs.length, resolved: done.length, byGrade, traded };
+  }
+
+  /** Setup theo luận điểm: chỉ tạo khi luận điểm hợp lệ VÀ đã có sweep đủ 3 điều kiện + CHoCH/BOS cùng chiều.
+   *  Entry = giữa vùng hồi (mức bị quét ↔ điểm phá cấu trúc), SL = mức vô hiệu, TP = thanh khoản đối diện. */
+  async createThesisSetup(userId: string, symbolRaw = 'XAUUSD') {
+    const symbol = symbolRaw.toUpperCase();
+    const t = await this.thesis(userId, symbol);
+    const want: 'BUY' | 'SELL' | null = t.dir === 'BULL' ? 'BUY' : t.dir === 'BEAR' ? 'SELL' : null;
+    const gate = thesisGate(t, want);
+    if (gate || !want) return { noTrade: true, reason: gate ?? 'Không có luận điểm.' };
+    const sw = t.sweep;
+    const swOk = !!sw && sw.closeBack && !!sw.confirm && ((want === 'BUY' && sw.side === 'SSL') || (want === 'SELL' && sw.side === 'BSL'))
+      && Date.now() / 1000 - sw.sweepTime < 48 * 3600;
+    if (!swOk) return { noTrade: true, reason: `Luận điểm ${t.dirLabel.toLowerCase()} nhưng chưa có cú quét ${want === 'BUY' ? 'SSL' : 'BSL'} + CHoCH/BOS xác nhận — chờ: ${t.plan?.watchZone ?? ''}` };
+    if (!t.plan || t.plan.invalidation == null || t.plan.target == null) return { noTrade: true, reason: 'Chưa xác định được mức vô hiệu hoặc mục tiêu.' };
+
+    // Không tạo lại cho cùng một cú quét
+    const tag = `[sweep:${sw!.sweepTime}]`;
+    const dup = await this.prisma.aiSetup.findFirst({ where: { userId, symbol, source: 'THESIS', reasoning: { contains: tag } } });
+    if (dup) return { noTrade: true, reason: 'Đã tạo setup cho cú quét này rồi.' };
+
+    const lo = Math.min(sw!.level, sw!.confirm!.price), hi = Math.max(sw!.level, sw!.confirm!.price);
+    const entry = +((lo + hi) / 2).toFixed(2);
+    const sl = t.plan.invalidation, tp = t.plan.target;
+    const risk = Math.abs(entry - sl), reward = Math.abs(tp - entry);
+    const sideOk = want === 'BUY' ? sl < entry && tp > entry : sl > entry && tp < entry;
+    if (!sideOk || risk <= 0) return { noTrade: true, reason: 'Giá đã chạy qua vùng vào lệnh — bỏ qua, không đuổi giá.' };
+    const rr = +(reward / risk).toFixed(2);
+    if (rr < 1) return { noTrade: true, reason: `R:R chỉ 1:${rr} (< 1:1) — không đáng vào.` };
+
+    // Khối lượng gợi ý theo % rủi ro của luận điểm (1 lot vàng = 100 oz)
+    const acc = await this.prisma.mt5Account.findMany({ where: { userId } }).then((a) => a.find((x) => x.isDefault) ?? a[0] ?? null).catch(() => null);
+    const bal = acc?.balance && acc.balance > 0 ? acc.balance : null;
+    const riskPct = t.plan.riskPct;
+    let lotTxt = 'Khai báo số dư MT5 để app tính lot.';
+    if (bal) {
+      const rawLot = Math.floor(((bal * riskPct) / 100 / (risk * 100)) * 100) / 100;
+      const lot = rawLot < 0.01 ? 0.01 : rawLot;
+      const loss = +(lot * risk * 100).toFixed(2);
+      lotTxt = rawLot < 0.01
+        ? `Lot tối thiểu 0.01 vẫn mất ${loss}$ (${((loss / bal) * 100).toFixed(1)}% số dư) — vượt mức rủi ro ${riskPct}%, nên bỏ qua.`
+        : `Gợi ý ${lot} lot (rủi ro ${riskPct}% = mất ${loss}$ nếu chạm SL).`;
+    }
+    const why = t.factors.filter((f) => f.score !== 0).map((f) => `${f.name} ${f.score > 0 ? '+' : ''}${f.score}`).join('; ');
+    const reasoning =
+      `${tag} Luận điểm ${t.dirLabel.toLowerCase()} — ${t.score > 0 ? '+' : ''}${t.score} điểm (${t.grade.toLowerCase()}). ` +
+      `Đã quét ${sw!.side} ${sw!.level} rồi ${sw!.confirm!.type} ${sw!.confirm!.tf} tại ${sw!.confirm!.price}. ` +
+      `Vào lệnh khi giá hồi về ${lo}–${hi} (entry ${entry}), không đuổi giá. SL ${sl} = mức chứng minh luận điểm sai; TP ${tp} = thanh khoản đối diện. ` +
+      `${lotTxt} Yếu tố: ${why}. Setup tự huỷ nếu 24 giờ không khớp.`;
+
+    this.invalidateOpen();
+    const created = await this.prisma.aiSetup.create({
+      data: { userId, symbol, direction: want, entry, sl, tp, rr, reasoning: reasoning.slice(0, 2000), source: 'THESIS' },
+    });
+    this.telegram.notifySetupCreated(userId, created).catch(() => {});
+    return created;
   }
 
   // ---- Lực không nhạy lãi suất: người dùng tự đánh giá, lưu trong AppSetting theo từng người ----
@@ -864,6 +938,14 @@ export class AiService implements OnModuleInit {
       sourceTag = 'SMC';
     }
 
+    // Setup tự động của vàng phải đi CÙNG CHIỀU luận điểm (bảng điểm Bài 15). Luận điểm ≤ 0, bị buộc
+    // đứng ngoài, hoặc ngược chiều → không tạo. Người dùng tự chọn BUY/SELL thì không chặn.
+    if (wantDirection === 'AUTO' && symbol.startsWith('XAU')) {
+      const t = await this.thesis(userId, symbol).catch(() => null);
+      const gate = thesisGate(t, direction);
+      if (gate) return { noTrade: true, reason: gate };
+    }
+
     // AI chỉ được giao viết lại lời giải cho số liệu ĐÃ CHỐT — không được tạo hay đổi số mới
     const aiReason = await this.callLlm([
       { role: 'system', content: aiSystemMsg },
@@ -895,6 +977,13 @@ export class AiService implements OnModuleInit {
   private async evaluateSetups(open: any[]) {
     const cache = new Map<string, Candle[]>();
     for (const s of open) {
+      // Setup theo luận điểm chưa khớp sau 24h → huỷ (luận điểm có thể đã đổi, không để khớp muộn)
+      if (s.source === 'THESIS' && s.status === 'PENDING' && Date.now() - s.createdAt.getTime() > 24 * 3600_000) {
+        await this.prisma.aiSetup.update({ where: { id: s.id }, data: { status: 'CANCELLED', closedAt: new Date() } });
+        if (this.openCache) this.openCache.rows = this.openCache.rows.filter((r) => r.id !== s.id);
+        this.telegram.sendToUser(s.userId, `⌛ <b>Huỷ setup theo luận điểm — ${s.symbol}</b>\nQuá 24 giờ giá không hồi về vùng vào lệnh ${s.entry}. Chờ luận điểm và cú quét mới.`).catch(() => {});
+        continue;
+      }
       const key = s.symbol;
       if (!cache.has(key)) {
         // Theo dõi LUÔN dùng giá spot thật tức thời (Swissquote — miễn phí, không giới hạn request,

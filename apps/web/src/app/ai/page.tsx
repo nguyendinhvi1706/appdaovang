@@ -176,13 +176,13 @@ function TelegramCard() {
 
       {status.configured && !status.connected && (
         <div className="mt-2">
-          <p className="text-sm text-gray-400 mb-2">Kết nối để hệ thống TỰ ĐỘNG tìm setup mới (cả SMC lẫn SK System, theo watchlist của bạn) và báo về Telegram mỗi ~15 phút — không cần mở app hay bấm "Tạo setup mới". Khi lệnh khớp entry / thắng / thua cũng tự báo.</p>
+          <p className="text-sm text-gray-400 mb-2">Kết nối để hệ thống TỰ ĐỘNG tìm setup mới mỗi ~15 phút và báo về Telegram — không cần mở app. Với vàng, setup chỉ được tạo theo CHIỀU LUẬN ĐIỂM (Bài 15); setup "Theo luận điểm" báo khi đã có quét thanh khoản + CHoCH, rồi báo tiếp khi giá chạm vùng vào lệnh, thắng hoặc thua.</p>
           <a href={status.linkUrl!} target="_blank" rel="noreferrer" className="btn inline-block">🔗 Kết nối Telegram</a>
         </div>
       )}
       {status.connected && (
         <div className="mt-2">
-          <p className="text-sm text-gray-400 mb-2">Đang tự động quét watchlist mỗi ~15 phút (cả SMC lẫn SK System) và báo Telegram — không cần mở app.</p>
+          <p className="text-sm text-gray-400 mb-2">Đang tự động quét mỗi ~15 phút và báo Telegram — với vàng chỉ tạo setup cùng chiều luận điểm, kể cả setup "Theo luận điểm" (báo khi đủ quét + CHoCH và khi giá chạm vùng vào lệnh).</p>
           <div className="flex items-center gap-2 flex-wrap">
             <button className="px-3 py-2 rounded-lg border border-border hover:border-accent text-sm" onClick={test} disabled={busy}>Gửi thử</button>
             <button className="px-3 py-2 rounded-lg border border-border hover:border-red-400 text-sm text-gray-400" onClick={disconnect} disabled={busy}>Ngắt kết nối</button>
@@ -217,7 +217,7 @@ function SetupsTab() {
   const [setups, setSetups] = useState<Setup[]>([]);
   const [symbol, setSymbol] = useState('XAUUSD');
   const [direction, setDirection] = useState<'AUTO' | 'BUY' | 'SELL'>('AUTO');
-  const [method, setMethod] = useState<'SMC' | 'SK' | 'ICT'>('SMC');
+  const [method, setMethod] = useState<'SMC' | 'SK' | 'ICT' | 'THESIS'>('THESIS');
   const [creating, setCreating] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
@@ -288,14 +288,15 @@ function SetupsTab() {
           <select className="input w-auto" value={symbol} onChange={(e) => setSymbol(e.target.value)}>
             {['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'BTC-USD'].map((s) => <option key={s}>{s}</option>)}
           </select>
-          <select className="input w-auto" value={direction} onChange={(e) => setDirection(e.target.value as any)}
-            title="Auto: theo đúng xu hướng H1 (an toàn nhất). Buộc BUY/SELL: tự chọn hướng, kể cả ngược xu hướng (rủi ro cao hơn).">
+          <select className="input w-auto disabled:opacity-40" disabled={method === 'THESIS'} value={direction} onChange={(e) => setDirection(e.target.value as any)}
+            title={method === 'THESIS' ? 'Chiều lệnh do luận điểm quyết định' : "Auto: theo đúng xu hướng H1 (an toàn nhất). Buộc BUY/SELL: tự chọn hướng, kể cả ngược xu hướng (rủi ro cao hơn)."}>
             <option value="AUTO">Auto (theo xu hướng H1)</option>
             <option value="BUY">Buộc BUY</option>
             <option value="SELL">Buộc SELL</option>
           </select>
           <select className="input w-auto" value={method} onChange={(e) => setMethod(e.target.value as any)}
             title="SMC: Setup A+ (Sweep → CHOCH → Order Block + FVG). SK System: Golden Pocket 0.705-0.786 + xác nhận. ICT: quét thanh khoản + Killzone + Premium/Discount (chỉ ra setup trong giờ London 14-17h và New York 19-22h giờ VN). Cả ba đều CHƯA được kiểm chứng bằng backtest sau khi viết lại.">
+            <option value="THESIS">Theo luận điểm (Bài 15)</option>
             <option value="SMC">SMC — Setup A+</option>
             <option value="SK">SK System — Golden Pocket</option>
             <option value="ICT">ICT — quét thanh khoản</option>
@@ -342,6 +343,7 @@ function SetupsTab() {
                   {s.direction === 'BUY' ? '▲ BUY' : '▼ SELL'}
                 </span>
                 <span className={`text-xs px-2 py-0.5 rounded-full border ${cls}`}>{label}</span>
+                {s.source === 'THESIS' && <span className="text-xs text-accent">(Theo luận điểm Bài 15)</span>}
                 {s.source === 'SMC' && <span className="text-xs text-blue-400">(SMC · AI diễn giải)</span>}
                 {s.source === 'SMC-ALGO' && <span className="text-xs text-gray-500">(SMC · lời giải mẫu)</span>}
                 {s.source === 'SK' && <span className="text-xs text-purple-400">(SK System · AI diễn giải)</span>}
