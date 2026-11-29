@@ -356,14 +356,26 @@ export class AiService implements OnModuleInit {
     const step = (s: string) => { this.btJob.step = s; this.logger.log(`[backtest] ${s}`); };
     if (!this.macro.fredConfigured) throw new Error('Chưa có FRED_API_KEY');
 
+    // Tải có kiểm tra: thiếu dữ liệu (thường do giới hạn 8 lần gọi/phút) → nghỉ 65s rồi tải lại (đổi khoá
+    // cache để không dùng lại bản thiếu); vẫn thiếu thì dừng hẳn — không ra kết quả sai mà không ai biết.
+    const deep = async (sym: string, tf: '1h' | '4h' | '1d', bars: number, min: number) => {
+      for (let k = 0; k < 3; k++) {
+        const cs = await this.market.deepCandles(sym, tf, bars + k);
+        if (cs.length >= min) return cs;
+        this.logger.warn(`[backtest] ${sym} ${tf} chỉ có ${cs.length} nến (cần ≥ ${min}) — thử lại sau 65s`);
+        step(`${sym} ${tf} tải thiếu (${cs.length} nến) — chờ 65s rồi tải lại`);
+        await pause(65_000);
+      }
+      throw new Error(`Không tải đủ dữ liệu ${sym} ${tf} sau 3 lần — thử lại sau ít phút.`);
+    };
     step('Tải nến H1 vàng (~2 năm, 3 trang)');
-    const h1 = await this.market.deepCandles('XAUUSD', '1h', 13000);
+    const h1 = await deep('XAUUSD', '1h', 13000, 11500);
     await pause(9_000);
     step('Tải nến H4 vàng');
-    const h4 = await this.market.deepCandles('XAUUSD', '4h', 3600);
+    const h4 = await deep('XAUUSD', '4h', 3600, 3000);
     await pause(9_000);
     step('Tải nến D1 vàng');
-    const d1 = await this.market.deepCandles('XAUUSD', '1d', 900);
+    const d1 = await deep('XAUUSD', '1d', 900, 600);
     step('Tải lợi suất 2Y và lợi suất thực 10Y từ FRED');
     const [y2, real10] = await Promise.all([this.macro.fredHistory('DGS2', 900), this.macro.fredHistory('DFII10', 900)]);
 
@@ -372,13 +384,14 @@ export class AiService implements OnModuleInit {
     for (const [s] of MacroService.DXY_W) {
       await pause(9_000);
       step(`Tải ${s} D1 để tính DXY`);
-      const cs = await this.market.deepCandles(s, '1d', 900);
+      const cs = await deep(s, '1d', 900, 600);
       closes[s] = new Map<string, number>(cs.map((c): [string, number] => [new Date(c.time * 1000).toISOString().slice(0, 10), c.close]));
     }
     const dxy: SeriesPoint[] = [...closes.EURUSD.keys()].sort()
       .filter((d) => MacroService.DXY_W.every(([s]) => closes[s].has(d)))
       .map((d) => ({ date: d, value: MacroService.dxyFrom(Object.fromEntries(MacroService.DXY_W.map(([s]) => [s, closes[s].get(d)!])))! }))
       .filter((p) => p.value);
+    if (dxy.length < 400) throw new Error(`Chuỗi DXY chỉ có ${dxy.length} phiên (cần ≥ 400) — thử lại sau ít phút.`);
 
     step(`Chấm điểm lại từng ngày (H1 ${h1.length} nến, D1 ${d1.length}, DXY ${dxy.length} phiên)`);
     await pause(10);
