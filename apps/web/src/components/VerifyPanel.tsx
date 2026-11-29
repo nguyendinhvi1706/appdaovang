@@ -7,9 +7,38 @@ type Variant = { id: string; name: string; byGrade: Record<string, Agg>; traded:
 type SV = { id: string; name: string; created: number; filled: number; wins: number; losses: number; cancelled: number; open: number; winRate: number | null; avgRR: number | null; avgWinR?: number | null; avgR: number | null; totalR: number; netR: number; medianRiskUsd?: number | null;
   perMonth: { month: string; created: number; filled: number; wins: number; losses: number; r: number }[]; monthsNoFill: number; monthsTotal: number; maxGapDays: number | null; avgFilledPerMonth: number; blocked: Record<string, number> };
 type SetupBt = { from: string; to: string; spreadUsd: number; variants: SV[]; notes: string[] };
-type Bt = { from: string; to: string; days: number; ranAt: string; baselineLong: { hit5: number | null; avg5: number | null }; variants: Variant[]; notes: string[]; setups?: SetupBt };
+type DS = { n: number; winRate: number | null; avgR: number | null; totalR: number; tStat: number | null; maxDD: number; posMonths: string };
+type DR = { id: string; name: string; desc: string; gridSize: number; chosen: string; inSample: DS; outSample: DS; gridProfitableIS: number; gridProfitableOOS: number; verdict: string };
+type Daily = { from: string; to: string; split: string; spreadUsd: number; random: { avgR: number; totalROOS: number; note: string }; rules: DR[]; notes: string[] };
+type Bt = { daily?: Daily; from: string; to: string; days: number; ranAt: string; baselineLong: { hit5: number | null; avg5: number | null }; variants: Variant[]; notes: string[]; setups?: SetupBt };
 const rS = (x: number | null | undefined) => (x == null ? '—' : `${x > 0 ? '+' : ''}${x.toFixed(1)}R`);
 const rCls = (x: number | null | undefined) => (x == null ? 'text-gray-500' : x > 0 ? 'text-green-400' : x < 0 ? 'text-red-400' : 'text-gray-200');
+
+function DailyBlock({ d }: { d: Daily }) {
+  const cell = (x: DS) => (
+    <span className="tabular-nums whitespace-nowrap">{x.n} lệnh · <span className={rCls(x.avgR)}>{x.avgR == null ? '—' : `${x.avgR > 0 ? '+' : ''}${x.avgR}R/lệnh`}</span> · tổng <span className={rCls(x.totalR)}>{rS(x.totalR)}</span> · t {x.tStat ?? '—'}</span>
+  );
+  return (
+    <div className="space-y-2 pt-2 border-t border-border/60">
+      <div className="text-xs font-semibold text-gray-300">4 luật "1 lệnh / 1 ngày" — chọn tham số trên 2025, kiểm tra trên 2026</div>
+      {d.rules.map((r) => (
+        <div key={r.id} className="rounded-lg border border-border/70 p-2 space-y-1">
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-semibold">{r.name}</span>
+            <span className={`text-[11px] px-1.5 py-0.5 rounded ${r.verdict === 'ĐẠT' ? 'bg-green-500/15 text-green-400' : 'bg-red-500/10 text-red-400'}`}>{r.verdict}</span>
+          </div>
+          <p className="text-[11px] text-gray-500">{r.desc}</p>
+          <p className="text-[12px] text-gray-300">Tham số chọn: {r.chosen}</p>
+          <p className="text-[12px] text-gray-400">2025 (đã chọn): {cell(r.inSample)}</p>
+          <p className="text-[12px]"><b>2026 (kiểm tra):</b> {cell(r.outSample)} · sụt tối đa {r.outSample.maxDD}R · tháng lãi {r.outSample.posMonths}</p>
+          {r.id !== 'hour' && <p className="text-[11px] text-gray-500">Số bộ tham số có lãi: 2025 {r.gridProfitableIS}/{r.gridSize}, 2026 {r.gridProfitableOOS}/{r.gridSize}</p>}
+        </div>
+      ))}
+      <p className="text-[11px] text-gray-400">Mốc so sánh — {d.random.note}: {d.random.avgR}R/lệnh.</p>
+      <ul className="text-[11px] text-gray-500 list-disc pl-4 space-y-0.5">{d.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+    </div>
+  );
+}
 
 function SetupBlock({ sb }: { sb: SetupBt }) {
   const live = sb.variants[0];
@@ -143,6 +172,7 @@ export default function VerifyPanel() {
               </table>
             </div>
             <ul className="text-[11px] text-gray-500 list-disc pl-4 space-y-0.5">{bt!.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+            {bt!.daily && <DailyBlock d={bt!.daily} />}
             {bt!.setups ? <SetupBlock sb={bt!.setups} /> : <p className="text-[11px] text-gray-400">Bấm "Chạy lại" để có thêm phần mô phỏng setup theo luận điểm.</p>}
           </>
         )}

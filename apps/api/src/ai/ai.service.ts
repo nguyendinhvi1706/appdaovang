@@ -7,6 +7,7 @@ import { atr, Candle, ema, rsi, swingLevels } from './indicators';
 import { llmChat, LlmError, LlmMessage } from './llm';
 import { buildFacts, Facts, factsToText, validateReply } from './analysis';
 import { buildThesis, NonRateForce, Thesis, thesisToText } from './thesis';
+import { runDailyRulesBacktest } from './daily-rules';
 import { aggregate, BtResult, evaluateOutcome, runThesisBacktest, runSetupBacktest } from './thesis-backtest';
 import { SeriesPoint } from '../market/macro.service';
 import { MacroService } from '../market/macro.service';
@@ -405,7 +406,10 @@ export class AiService implements OnModuleInit {
       h1, h4, d1, y2, real10, dxy,
       onProgress: (done, total) => { this.btJob.progress = Math.round((done / total) * 100); },
     });
-    const value = JSON.stringify({ ...result, setups, ranAt: new Date().toISOString(), data: { h1: h1.length, h4: h4.length, d1: d1.length, y2: y2.length, real10: real10.length, dxy: dxy.length } });
+    step('Backtest 4 luật 1 lệnh/ngày (chọn tham số trên 2025, kiểm tra trên 2026)');
+    await pause(10);
+    const daily = runDailyRulesBacktest({ h1, d1 });
+    const value = JSON.stringify({ ...result, setups, daily, ranAt: new Date().toISOString(), data: { h1: h1.length, h4: h4.length, d1: d1.length, y2: y2.length, real10: real10.length, dxy: dxy.length } });
     await this.prisma.appSetting.upsert({ where: { key: 'thesis-backtest:result' }, create: { key: 'thesis-backtest:result', value }, update: { value } });
     this.btJob = { ...this.btJob, status: 'done', step: 'Xong', progress: 100, finishedAt: new Date().toISOString() };
   }
