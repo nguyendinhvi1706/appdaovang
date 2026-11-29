@@ -4,7 +4,41 @@ import { api } from '@/lib/api';
 
 type Agg = { n: number; hit1: number | null; hit3: number | null; hit5: number | null; avg1: number | null; avg3: number | null; avg5: number | null; target: number; invalid: number; open: number; winRate: number | null };
 type Variant = { id: string; name: string; byGrade: Record<string, Agg>; traded: Agg; forcedOut: Agg; scoreCorr5: number | null; days: number };
-type Bt = { from: string; to: string; days: number; ranAt: string; baselineLong: { hit5: number | null; avg5: number | null }; variants: Variant[]; notes: string[] };
+type SV = { id: string; name: string; created: number; filled: number; wins: number; losses: number; cancelled: number; open: number; winRate: number | null; avgRR: number | null; avgR: number | null; totalR: number; netR: number;
+  perMonth: { month: string; created: number; filled: number; wins: number; losses: number; r: number }[]; monthsNoFill: number; monthsTotal: number; maxGapDays: number | null; avgFilledPerMonth: number; blocked: Record<string, number> };
+type SetupBt = { from: string; to: string; spreadUsd: number; variants: SV[]; notes: string[] };
+type Bt = { from: string; to: string; days: number; ranAt: string; baselineLong: { hit5: number | null; avg5: number | null }; variants: Variant[]; notes: string[]; setups?: SetupBt };
+const rS = (x: number | null | undefined) => (x == null ? '—' : `${x > 0 ? '+' : ''}${x.toFixed(1)}R`);
+const rCls = (x: number | null | undefined) => (x == null ? 'text-gray-500' : x > 0 ? 'text-green-400' : x < 0 ? 'text-red-400' : 'text-gray-200');
+
+function SetupBlock({ sb }: { sb: SetupBt }) {
+  const live = sb.variants[0];
+  return (
+    <div className="space-y-2 pt-2 border-t border-border/60">
+      <div className="text-xs font-semibold text-gray-300">Mô phỏng setup "Theo luận điểm" ({sb.from} → {sb.to})</div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-[13px]">
+          <thead><tr className="text-[11px] text-gray-500 border-b border-border">
+            <th className="text-left font-normal py-1">Cách lọc</th><th className="text-right font-normal px-1">Khớp/tháng</th><th className="text-right font-normal px-1">Tháng trống</th>
+            <th className="text-right font-normal px-1">Thắng/Thua</th><th className="text-right font-normal px-1">R:R TB</th><th className="text-right font-normal pl-1">Tổng (ròng)</th></tr></thead>
+          <tbody>{sb.variants.map((v, i) => (
+            <tr key={v.id} className="border-b border-border/50">
+              <td className={`py-1.5 pr-2 ${i === 0 ? 'font-semibold' : 'text-gray-300'}`}>{v.name}</td>
+              <td className="text-right px-1 tabular-nums">{v.avgFilledPerMonth}</td>
+              <td className="text-right px-1 tabular-nums text-gray-400">{v.monthsNoFill}/{v.monthsTotal}</td>
+              <td className="text-right px-1 tabular-nums whitespace-nowrap">{v.wins}/{v.losses} <span className="text-gray-500">({pct(v.winRate)})</span></td>
+              <td className="text-right px-1 tabular-nums">{v.avgRR ?? '—'}</td>
+              <td className={`text-right pl-1 tabular-nums ${rCls(v.netR)}`}>{rS(v.netR)}</td>
+            </tr>))}</tbody>
+        </table>
+      </div>
+      <p className="text-[11px] text-gray-400">Đúng luật app: tạo {live.created} setup, khớp {live.filled}, huỷ vì 24h không khớp {live.cancelled}. Khoảng trống dài nhất không có lệnh khớp: {live.maxGapDays} ngày.</p>
+      <div className="flex flex-wrap gap-1">{live.perMonth.map((m) => (
+        <span key={m.month} title={`${m.created} setup, khớp ${m.filled}, ${m.wins}W/${m.losses}L`} className={`text-[10px] px-1.5 py-0.5 rounded border border-border ${m.filled === 0 ? 'text-gray-500' : rCls(m.r)}`}>{m.month.slice(2)}: {m.filled} · {m.filled ? rS(m.r) : '—'}</span>))}</div>
+      <ul className="text-[11px] text-gray-500 list-disc pl-4 space-y-0.5">{sb.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+    </div>
+  );
+}
 type Job = { status: 'idle' | 'running' | 'done' | 'error'; step: string; progress: number; error?: string };
 type Log = { id: string; tradeDate: string; price: number; dir: string | null; score: number; grade: string; standAside: boolean; ret1: number | null; ret3: number | null; ret5: number | null; outcome: string | null };
 type LogRes = { logs: Log[]; total: number; resolved: number; byGrade: Record<string, Agg>; traded: Agg };
@@ -109,6 +143,7 @@ export default function VerifyPanel() {
               </table>
             </div>
             <ul className="text-[11px] text-gray-500 list-disc pl-4 space-y-0.5">{bt!.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+            {bt!.setups ? <SetupBlock sb={bt!.setups} /> : <p className="text-[11px] text-gray-400">Bấm "Chạy lại" để có thêm phần mô phỏng setup theo luận điểm.</p>}
           </>
         )}
         {!bt && job?.status !== 'running' && <p className="text-xs text-gray-400">Chưa chạy lần nào. Bấm "Chạy backtest" — kết quả được lưu lại để xem sau.</p>}

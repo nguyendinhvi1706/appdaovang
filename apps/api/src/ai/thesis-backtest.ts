@@ -1,6 +1,7 @@
 import { Candle } from '../market/market.service';
 import type { MacroSnapshot, SeriesPoint } from '../market/macro.service';
 import { buildThesis, Thesis } from './thesis';
+import { atr } from './indicators';
 
 /**
  * Backtest bảng chấm điểm Bài 15 trên dữ liệu quá khứ — KHÔNG nhìn trộm tương lai:
@@ -214,6 +215,184 @@ export function runThesisBacktest(input: {
       'Không kiểm được: surprise dữ liệu, lực không nhạy lãi suất, luật sát giờ tin và chuỗi thua — các yếu tố này tính 0. CHoCH/BOS xác nhận dùng H1 thay M15.',
       'Các khoảng 5 ngày chồng lên nhau nên số mẫu độc lập thực tế chỉ khoảng 1/5 số ngày — đừng đọc chênh lệch nhỏ vài % là có ý nghĩa.',
       'Lợi nhuận tính theo giá, chưa trừ spread/phí; "chạm cùng nến" mục tiêu và mức vô hiệu được tính là thua.',
+    ],
+  };
+}
+
+// =====================================================================================
+// Backtest SETUP "Theo luận điểm" — mô phỏng đúng luật đang chạy thật (createThesisSetup + evaluateSetups):
+//  - Quét sau MỖI nến H1 đóng (thật: ~15 phút/lần) khi KHÔNG có setup THESIS nào đang mở.
+//  - Điều kiện: luận điểm hợp lệ (không buộc đứng ngoài, có chiều) + quét thanh khoản cùng chiều đủ
+//    closeBack + CHoCH/BOS (≤ 48h) + R:R ≥ ngưỡng. Mỗi cú quét chỉ tạo 1 lần.
+//  - Entry giữa vùng (mức bị quét ↔ điểm phá cấu trúc), SL = mức vô hiệu, TP = thanh khoản đối diện.
+//  - Khớp khi nến chạm entry; 24h chưa khớp → huỷ. Đã khớp: chạm SL trước → −1R, chạm TP → +R:R;
+//    cùng nến chạm cả hai → tính thua.
+// =====================================================================================
+
+export type SetupVariant = { id: string; name: string; minRR: number; useThesis: boolean };
+export const SETUP_VARIANTS: SetupVariant[] = [
+  { id: 'live', name: 'Đúng luật app đang chạy (theo luận điểm, R:R ≥ 1)', minRR: 1, useThesis: true },
+  { id: 'rr08', name: 'Nới R:R ≥ 0,8 (vẫn theo luận điểm)', minRR: 0.8, useThesis: true },
+  { id: 'sweepOnly', name: 'Bỏ luận điểm — chỉ quét + CHoCH (để so: luận điểm có giúp lọc không)', minRR: 1, useThesis: false },
+];
+
+export type SimTrade = {
+  created: string; dir: 'BUY' | 'SELL'; entry: number; sl: number; tp: number; rr: number;
+  status: 'WIN' | 'LOSS' | 'CANCELLED' | 'OPEN'; filled: string | null; closed: string | null; r: number | null;
+};
+export type SetupVariantResult = {
+  id: string; name: string;
+  created: number; filled: number; wins: number; losses: number; cancelled: number; open: number;
+  winRate: number | null; avgRR: number | null; avgR: number | null; totalR: number; netR: number;
+  perMonth: { month: string; created: number; filled: number; wins: number; losses: number; r: number }[];
+  monthsNoFill: number; monthsTotal: number; maxGapDays: number | null; avgFilledPerMonth: number;
+  blocked: Record<string, number>; // lý do không tạo được, đếm theo lượt quét
+  recent: SimTrade[];
+};
+export type SetupBtResult = { from: string; to: string; scans: number; spreadUsd: number; variants: SetupVariantResult[]; notes: string[] };
+
+function macroAt(T: number, y2: SeriesPoint[], real10: SeriesPoint[], dxy: SeriesPoint[]): MacroSnapshot {
+  const dDate = isoDate(T - 2 * DAY), xDate = isoDate(T - DAY);
+  return {
+    time: new Date(T * 1000).toISOString(), fredConfigured: true, errors: [],
+    rates: { y2: rate(seriesUpTo(y2, dDate, 130)), real10: rate(seriesUpTo(real10, dDate, 130)), y10: null, breakeven10: null },
+    dxy: (() => {
+      const h = seriesUpTo(dxy, xDate, 130);
+      if (h.length < 6) return null;
+      const last = h[h.length - 1], prev = h[h.length - 6];
+      return { value: last.value, change5dPct: +(((last.value / prev.value) - 1) * 100).toFixed(2), history: h, source: 'ICE-6 cặp' as const, asOf: last.date, fallback: false };
+    })(),
+    surprises: [], upcoming: [], recent: [],
+  } as MacroSnapshot;
+}
+
+export function runSetupBacktest(input: {
+  h1: Candle[]; h4: Candle[]; d1: Candle[]; y2: SeriesPoint[]; real10: SeriesPoint[]; dxy: SeriesPoint[];
+  variants?: SetupVariant[]; spreadUsd?: number; warmupDays?: number;
+  onProgress?: (done: number, total: number) => void;
+}): SetupBtResult {
+  const { h1, h4, d1, y2, real10, dxy } = input;
+  const variants = input.variants ?? SETUP_VARIANTS;
+  const spread = input.spreadUsd ?? 0.4;
+  if (h1.length < 500 || d1.length < 250) throw new Error('Thiếu dữ liệu nến để backtest setup');
+  const start = Math.max(h1[0].time + 20 * DAY, d1[Math.min(d1.length - 1, input.warmupDays ?? 200)].time);
+  const i0 = h1.findIndex((c) => c.time >= start);
+
+  type Active = SimTrade & { createdT: number; fillT: number | null };
+  const st = variants.map(() => ({ active: null as Active | null, trades: [] as Active[], usedSweeps: new Set<number>(), blocked: {} as Record<string, number> }));
+  const macroCache = new Map<string, MacroSnapshot>();
+  let scans = 0;
+
+  for (let i = i0; i < h1.length; i++) {
+    const bar = h1[i];
+    // 1) cập nhật setup đang mở bằng nến này
+    for (const s of st) {
+      const a = s.active;
+      if (!a || bar.time < a.createdT) continue;
+      if (a.status === 'OPEN' && a.fillT == null) {
+        if (bar.time >= a.createdT + 24 * 3600) { a.status = 'CANCELLED'; a.closed = isoDate(bar.time); s.active = null; continue; }
+        if (bar.low <= a.entry && a.entry <= bar.high) { a.fillT = bar.time; a.filled = isoDate(bar.time); }
+      }
+      if (a.fillT != null) {
+        const buy = a.dir === 'BUY';
+        if (buy ? bar.low <= a.sl : bar.high >= a.sl) { a.status = 'LOSS'; a.r = -1; a.closed = isoDate(bar.time); s.active = null; }
+        else if (buy ? bar.high >= a.tp : bar.low <= a.tp) { a.status = 'WIN'; a.r = a.rr; a.closed = isoDate(bar.time); s.active = null; }
+      }
+    }
+    // 2) quét tìm setup mới sau khi nến đóng (chỉ khi có biến thể đang trống)
+    if (st.every((s) => s.active)) continue;
+    const T = bar.time + 3600;
+    const h1s = h1.slice(Math.max(0, i - 299), i + 1);
+    const h4s = lastBefore(h4, T - 4 * 3600 + 1, 300);
+    const d1s = lastBefore(d1, T - DAY + 1, 300);
+    if (h1s.length < 100 || d1s.length < 60) continue;
+    const day = isoDate(T);
+    if (!macroCache.has(day)) macroCache.set(day, macroAt(T, y2, real10, dxy));
+    const price = bar.close;
+    const t = buildThesis({ symbol: 'XAUUSD', price, h1: h1s, h4: h4s, d1: d1s, m15: [], macro: macroCache.get(day)!, recentTrades: [], balance: null, now: T * 1000 });
+    scans++;
+    const sw = t.sweep;
+    const swFresh = !!sw && sw.closeBack && !!sw.confirm && T - sw.sweepTime < 48 * 3600;
+
+    variants.forEach((v, k) => {
+      const s = st[k];
+      if (s.active) return;
+      const block = (why: string) => { s.blocked[why] = (s.blocked[why] ?? 0) + 1; };
+      let want: 'BUY' | 'SELL' | null;
+      let sl: number | null, tp: number | null;
+      if (v.useThesis) {
+        if (t.mustStandAside) return block('Buộc đứng ngoài');
+        if (!t.dir || t.grade === 'KHÔNG CÓ LUẬN ĐIỂM') return block('Không có luận điểm');
+        want = t.dir === 'BULL' ? 'BUY' : 'SELL';
+        if (!swFresh || (want === 'BUY' ? sw!.side !== 'SSL' : sw!.side !== 'BSL')) return block('Chưa có quét + CHoCH cùng chiều');
+        sl = t.plan?.invalidation ?? null; tp = t.plan?.target ?? null;
+      } else {
+        if (!swFresh) return block('Chưa có quét + CHoCH');
+        want = sw!.side === 'SSL' ? 'BUY' : 'SELL';
+        const a = atr(h1s);
+        sl = a ? Math.round((want === 'BUY' ? sw!.extreme - 0.2 * a : sw!.extreme + 0.2 * a) * 100) / 100 : null;
+        tp = want === 'BUY' ? t.liquidity.bsl[0] ?? null : t.liquidity.ssl[0] ?? null;
+      }
+      if (sl == null || tp == null) return block('Thiếu SL/TP');
+      if (s.usedSweeps.has(sw!.sweepTime)) return block('Cú quét đã dùng');
+      const lo = Math.min(sw!.level, sw!.confirm!.price), hi = Math.max(sw!.level, sw!.confirm!.price);
+      const entry = Math.round(((lo + hi) / 2) * 100) / 100;
+      const risk = Math.abs(entry - sl), reward = Math.abs(tp - entry);
+      const sideOk = want === 'BUY' ? sl < entry && tp > entry : sl > entry && tp < entry;
+      if (!sideOk || risk <= 0) return block('Giá đã chạy qua vùng / SL-TP sai phía');
+      const rr = Math.round((reward / risk) * 100) / 100;
+      if (rr < v.minRR) return block(`R:R < ${v.minRR}`);
+      s.usedSweeps.add(sw!.sweepTime);
+      const a: Active = { created: isoDate(T), dir: want, entry, sl, tp, rr, status: 'OPEN', filled: null, closed: null, r: null, createdT: T, fillT: null };
+      s.active = a; s.trades.push(a);
+    });
+    if (i % 200 === 0) input.onProgress?.(i - i0, h1.length - i0);
+  }
+
+  const from = isoDate(h1[i0].time), to = isoDate(h1[h1.length - 1].time);
+  const months: string[] = [];
+  for (let m = from.slice(0, 7); m <= to.slice(0, 7);) {
+    months.push(m);
+    const [y, mo] = m.split('-').map(Number);
+    m = mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, '0')}`;
+  }
+  const out: SetupVariantResult[] = variants.map((v, k) => {
+    const tr = st[k].trades;
+    const closed = tr.filter((x) => x.status === 'WIN' || x.status === 'LOSS');
+    const wins = closed.filter((x) => x.status === 'WIN').length, losses = closed.length - wins;
+    const totalR = closed.reduce((s, x) => s + (x.r ?? 0), 0);
+    const netR = closed.reduce((s, x) => s + (x.r ?? 0) - spread / Math.abs(x.entry - x.sl), 0);
+    const filledT = tr.filter((x) => x.fillT != null).map((x) => x.fillT!) as number[];
+    const pts = [h1[i0].time, ...filledT, h1[h1.length - 1].time];
+    let maxGap = 0; for (let j = 1; j < pts.length; j++) maxGap = Math.max(maxGap, (pts[j] - pts[j - 1]) / DAY);
+    const perMonth = months.map((m) => {
+      const c = tr.filter((x) => x.created.startsWith(m));
+      const f = c.filter((x) => x.filled);
+      const w = c.filter((x) => x.status === 'WIN'), l = c.filter((x) => x.status === 'LOSS');
+      return { month: m, created: c.length, filled: f.length, wins: w.length, losses: l.length, r: r3(w.reduce((s, x) => s + x.rr, 0) - l.length) };
+    });
+    // tháng đầu/cuối có thể thiếu ngày — vẫn tính
+    return {
+      id: v.id, name: v.name,
+      created: tr.length, filled: filledT.length, wins, losses,
+      cancelled: tr.filter((x) => x.status === 'CANCELLED').length, open: tr.filter((x) => x.status === 'OPEN').length,
+      winRate: closed.length ? r3(wins / closed.length) : null,
+      avgRR: closed.length ? r3(closed.reduce((s, x) => s + x.rr, 0) / closed.length) : null,
+      avgR: closed.length ? r3(totalR / closed.length) : null,
+      totalR: r3(totalR), netR: r3(netR),
+      perMonth, monthsNoFill: perMonth.filter((m) => m.filled === 0).length, monthsTotal: perMonth.length,
+      maxGapDays: Math.round(maxGap * 10) / 10, avgFilledPerMonth: Math.round((filledT.length / Math.max(1, months.length)) * 10) / 10,
+      blocked: st[k].blocked,
+      recent: tr.slice(-15).map(({ createdT, fillT, ...x }) => x),
+    };
+  });
+  return {
+    from, to, scans, spreadUsd: spread, variants: out,
+    notes: [
+      'Quét sau mỗi nến H1 đóng (app thật quét ~15 phút/lần), CHoCH/BOS xác nhận dùng H1 vì không đủ lịch sử M15 — app thật bắt được thêm các xác nhận M15 nên có thể ra nhiều setup hơn một chút.',
+      'Luận điểm trong quá khứ thiếu surprise dữ liệu, lực không nhạy lãi suất, luật sát giờ tin và chuỗi thua (tính 0 / không áp dụng).',
+      `Khớp lệnh theo nến H1: chạm entry là khớp; cùng nến chạm cả SL và TP tính thua. "R ròng" đã trừ spread ${spread}$/lệnh, chưa tính trượt giá và swap.`,
+      'R = bội số rủi ro: thắng được R:R của lệnh, thua mất 1R. Với rủi ro 0,5%/lệnh thì +10R ≈ +5% tài khoản.',
     ],
   };
 }

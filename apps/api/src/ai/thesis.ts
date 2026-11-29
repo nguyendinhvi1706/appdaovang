@@ -73,6 +73,7 @@ export function findSweep(h1: Candle[], m15: Candle[], lookbackBars = 48, lb = 3
   const evM15 = m15.length > 30 ? detectStructure(m15, detectSwings(m15, 2)) : [];
   const start = Math.max(0, h1.length - lookbackBars);
   let best: Sweep | null = null;
+  let bestValid: Sweep | null = null;
 
   for (const s of sw) {
     // Nến quét = nến ĐẦU TIÊN vượt qua swing (trước đó vùng còn "nguyên"). Swing là cực trị trong ±lb
@@ -95,9 +96,13 @@ export function findSweep(h1: Candle[], m15: Candle[], lookbackBars = 48, lb = 3
     const confirm = m ? { type: m.type, tf: 'M15' as const, time: m.time, price: r2(m.price) }
       : h ? { type: h.type, tf: 'H1' as const, time: h.time, price: r2(h.price) } : null;
     const cand: Sweep = { side: isSSL ? 'SSL' : 'BSL', level: r2(s.price), levelTime: s.time, sweepTime: c.time, extreme: r2(extreme), closeBack, confirm };
+    // Cú quét đã thất bại: sau đó có nến ĐÓNG CỬA vượt qua chính cực trị của cú quét
+    const failed = h1.slice(i + 3).some((x) => (isSSL ? x.close < extreme : x.close > extreme));
+    if (closeBack && confirm && !failed) { if (!bestValid || cand.sweepTime >= bestValid.sweepTime) bestValid = cand; }
     if (!best || cand.sweepTime >= best.sweepTime) best = cand;
   }
-  return best;
+  // Ưu tiên cú quét ĐÃ đủ điều kiện gần nhất — không để một cú quét nhỏ mới hơn (chưa kịp xác nhận) che mất nó
+  return bestValid ?? best;
 }
 
 /** Tương quan Pearson giữa % thay đổi giá vàng theo ngày và thay đổi của chuỗi kia (cùng ngày) */

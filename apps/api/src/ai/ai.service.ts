@@ -7,7 +7,7 @@ import { atr, Candle, ema, rsi, swingLevels } from './indicators';
 import { llmChat, LlmError, LlmMessage } from './llm';
 import { buildFacts, Facts, factsToText, validateReply } from './analysis';
 import { buildThesis, NonRateForce, Thesis, thesisToText } from './thesis';
-import { aggregate, BtResult, evaluateOutcome, runThesisBacktest } from './thesis-backtest';
+import { aggregate, BtResult, evaluateOutcome, runThesisBacktest, runSetupBacktest } from './thesis-backtest';
 import { SeriesPoint } from '../market/macro.service';
 import { MacroService } from '../market/macro.service';
 import { detectStructure, detectSwings, Swing } from '../smc/smc.engine';
@@ -386,7 +386,13 @@ export class AiService implements OnModuleInit {
       h1, h4, d1, y2, real10, dxy,
       onProgress: (done, total) => { this.btJob.progress = Math.round((done / total) * 100); },
     });
-    const value = JSON.stringify({ ...result, ranAt: new Date().toISOString(), data: { h1: h1.length, h4: h4.length, d1: d1.length, y2: y2.length, real10: real10.length, dxy: dxy.length } });
+    step('Mô phỏng setup "Theo luận điểm" từng giờ (quét + CHoCH → entry/SL/TP)');
+    await pause(10);
+    const setups = runSetupBacktest({
+      h1, h4, d1, y2, real10, dxy,
+      onProgress: (done, total) => { this.btJob.progress = Math.round((done / total) * 100); },
+    });
+    const value = JSON.stringify({ ...result, setups, ranAt: new Date().toISOString(), data: { h1: h1.length, h4: h4.length, d1: d1.length, y2: y2.length, real10: real10.length, dxy: dxy.length } });
     await this.prisma.appSetting.upsert({ where: { key: 'thesis-backtest:result' }, create: { key: 'thesis-backtest:result', value }, update: { value } });
     this.btJob = { ...this.btJob, status: 'done', step: 'Xong', progress: 100, finishedAt: new Date().toISOString() };
   }
