@@ -229,11 +229,13 @@ export function runThesisBacktest(input: {
 //    cùng nến chạm cả hai → tính thua.
 // =====================================================================================
 
-export type SetupVariant = { id: string; name: string; minRR: number; useThesis: boolean };
+export type SetupVariant = { id: string; name: string; minRR: number; useThesis: boolean; tpCapR?: number; partialR?: number };
 export const SETUP_VARIANTS: SetupVariant[] = [
-  { id: 'live', name: 'Đúng luật app đang chạy (theo luận điểm, R:R ≥ 1)', minRR: 1, useThesis: true },
-  { id: 'rr08', name: 'Nới R:R ≥ 0,8 (vẫn theo luận điểm)', minRR: 0.8, useThesis: true },
-  { id: 'sweepOnly', name: 'Bỏ luận điểm — chỉ quét + CHoCH (để so: luận điểm có giúp lọc không)', minRR: 1, useThesis: false },
+  { id: 'live', name: 'Đúng luật app đang chạy (TP = thanh khoản đối diện)', minRR: 1, useThesis: true },
+  { id: 'cap2', name: 'TP tối đa 2R', minRR: 1, useThesis: true, tpCapR: 2 },
+  { id: 'cap15', name: 'TP tối đa 1,5R', minRR: 1, useThesis: true, tpCapR: 1.5 },
+  { id: 'partial2', name: 'Chốt ½ ở 2R, dời SL về hoà vốn, phần còn lại chạy tới TP gốc', minRR: 1, useThesis: true, partialR: 2 },
+  { id: 'sweepOnlyCap2', name: 'Bỏ luận điểm (chỉ quét + CHoCH), TP tối đa 2R — để so', minRR: 1, useThesis: false, tpCapR: 2 },
 ];
 
 export type SimTrade = {
@@ -243,9 +245,10 @@ export type SimTrade = {
 export type SetupVariantResult = {
   id: string; name: string;
   created: number; filled: number; wins: number; losses: number; cancelled: number; open: number;
-  winRate: number | null; avgRR: number | null; avgR: number | null; totalR: number; netR: number;
+  winRate: number | null; avgRR: number | null; avgWinR: number | null; avgR: number | null; totalR: number; netR: number;
   perMonth: { month: string; created: number; filled: number; wins: number; losses: number; r: number }[];
   monthsNoFill: number; monthsTotal: number; maxGapDays: number | null; avgFilledPerMonth: number;
+  ambiguous: number; medianRiskUsd: number | null;
   blocked: Record<string, number>; // lý do không tạo được, đếm theo lượt quét
   recent: SimTrade[];
 };
@@ -278,7 +281,7 @@ export function runSetupBacktest(input: {
   const start = Math.max(h1[0].time + 20 * DAY, d1[Math.min(d1.length - 1, input.warmupDays ?? 200)].time);
   const i0 = h1.findIndex((c) => c.time >= start);
 
-  type Active = SimTrade & { createdT: number; fillT: number | null };
+  type Active = SimTrade & { createdT: number; fillT: number | null; risk0: number; partialAt: number | null; banked: number; amb: boolean };
   const st = variants.map(() => ({ active: null as Active | null, trades: [] as Active[], usedSweeps: new Set<number>(), blocked: {} as Record<string, number> }));
   const macroCache = new Map<string, MacroSnapshot>();
   let scans = 0;
@@ -291,12 +294,22 @@ export function runSetupBacktest(input: {
       if (!a || bar.time < a.createdT) continue;
       if (a.status === 'OPEN' && a.fillT == null) {
         if (bar.time >= a.createdT + 24 * 3600) { a.status = 'CANCELLED'; a.closed = isoDate(bar.time); s.active = null; continue; }
-        if (bar.low <= a.entry && a.entry <= bar.high) { a.fillT = bar.time; a.filled = isoDate(bar.time); }
+        if (bar.low <= a.entry && a.entry <= bar.high) {
+          a.fillT = bar.time; a.filled = isoDate(bar.time);
+          if (a.dir === 'BUY' ? bar.low <= a.sl : bar.high >= a.sl) a.amb = true; // khớp và chạm SL trong cùng 1 nến
+        }
       }
       if (a.fillT != null) {
         const buy = a.dir === 'BUY';
-        if (buy ? bar.low <= a.sl : bar.high >= a.sl) { a.status = 'LOSS'; a.r = -1; a.closed = isoDate(bar.time); s.active = null; }
-        else if (buy ? bar.high >= a.tp : bar.low <= a.tp) { a.status = 'WIN'; a.r = a.rr; a.closed = isoDate(bar.time); s.active = null; }
+        const half = a.banked > 0; // đã chốt ½ → SL ở hoà vốn, còn ½ khối lượng
+        if (buy ? bar.low <= a.sl : bar.high >= a.sl) {
+          if (buy ? bar.high >= a.tp : bar.low <= a.tp) a.amb = true; // cùng nến chạm SL và TP
+          a.r = half ? r3(a.banked) : -1; a.status = a.r > 0 ? 'WIN' : 'LOSS'; a.closed = isoDate(bar.time); s.active = null;
+        } else if (buy ? bar.high >= a.tp : bar.low <= a.tp) {
+          a.r = half ? r3(a.banked + 0.5 * a.rr) : a.rr; a.status = 'WIN'; a.closed = isoDate(bar.time); s.active = null;
+        } else if (a.partialAt != null && !half && (buy ? bar.high >= a.partialAt : bar.low <= a.partialAt)) {
+          a.banked = 0.5 * (Math.abs(a.partialAt - a.entry) / a.risk0); a.sl = a.entry; // chốt ½, dời SL về entry
+        }
       }
     }
     // 2) quét tìm setup mới sau khi nến đóng (chỉ khi có biến thể đang trống)
@@ -340,10 +353,13 @@ export function runSetupBacktest(input: {
       const risk = Math.abs(entry - sl), reward = Math.abs(tp - entry);
       const sideOk = want === 'BUY' ? sl < entry && tp > entry : sl > entry && tp < entry;
       if (!sideOk || risk <= 0) return block('Giá đã chạy qua vùng / SL-TP sai phía');
-      const rr = Math.round((reward / risk) * 100) / 100;
+      let rr = Math.round((reward / risk) * 100) / 100;
       if (rr < v.minRR) return block(`R:R < ${v.minRR}`);
       s.usedSweeps.add(sw!.sweepTime);
-      const a: Active = { created: isoDate(T), dir: want, entry, sl, tp, rr, status: 'OPEN', filled: null, closed: null, r: null, createdT: T, fillT: null };
+      const sgn = want === 'BUY' ? 1 : -1;
+      if (v.tpCapR && rr > v.tpCapR) { tp = Math.round((entry + sgn * v.tpCapR * risk) * 100) / 100; rr = v.tpCapR; }
+      const partialAt = v.partialR && rr > v.partialR ? entry + sgn * v.partialR * risk : null;
+      const a: Active = { created: isoDate(T), dir: want, entry, sl, tp, rr, status: 'OPEN', filled: null, closed: null, r: null, createdT: T, fillT: null, risk0: risk, partialAt, banked: 0, amb: false };
       s.active = a; s.trades.push(a);
     });
     if (i % 200 === 0) input.onProgress?.(i - i0, h1.length - i0);
@@ -361,7 +377,7 @@ export function runSetupBacktest(input: {
     const closed = tr.filter((x) => x.status === 'WIN' || x.status === 'LOSS');
     const wins = closed.filter((x) => x.status === 'WIN').length, losses = closed.length - wins;
     const totalR = closed.reduce((s, x) => s + (x.r ?? 0), 0);
-    const netR = closed.reduce((s, x) => s + (x.r ?? 0) - spread / Math.abs(x.entry - x.sl), 0);
+    const netR = closed.reduce((s, x) => s + (x.r ?? 0) - spread / x.risk0, 0);
     const filledT = tr.filter((x) => x.fillT != null).map((x) => x.fillT!) as number[];
     const pts = [h1[i0].time, ...filledT, h1[h1.length - 1].time];
     let maxGap = 0; for (let j = 1; j < pts.length; j++) maxGap = Math.max(maxGap, (pts[j] - pts[j - 1]) / DAY);
@@ -369,7 +385,7 @@ export function runSetupBacktest(input: {
       const c = tr.filter((x) => x.created.startsWith(m));
       const f = c.filter((x) => x.filled);
       const w = c.filter((x) => x.status === 'WIN'), l = c.filter((x) => x.status === 'LOSS');
-      return { month: m, created: c.length, filled: f.length, wins: w.length, losses: l.length, r: r3(w.reduce((s, x) => s + x.rr, 0) - l.length) };
+      return { month: m, created: c.length, filled: f.length, wins: w.length, losses: l.length, r: r3(c.reduce((s, x) => s + (x.r ?? 0), 0)) };
     });
     // tháng đầu/cuối có thể thiếu ngày — vẫn tính
     return {
@@ -378,12 +394,15 @@ export function runSetupBacktest(input: {
       cancelled: tr.filter((x) => x.status === 'CANCELLED').length, open: tr.filter((x) => x.status === 'OPEN').length,
       winRate: closed.length ? r3(wins / closed.length) : null,
       avgRR: closed.length ? r3(closed.reduce((s, x) => s + x.rr, 0) / closed.length) : null,
+      avgWinR: wins ? r3(closed.filter((x) => x.status === 'WIN').reduce((s, x) => s + (x.r ?? 0), 0) / wins) : null,
       avgR: closed.length ? r3(totalR / closed.length) : null,
       totalR: r3(totalR), netR: r3(netR),
       perMonth, monthsNoFill: perMonth.filter((m) => m.filled === 0).length, monthsTotal: perMonth.length,
       maxGapDays: Math.round(maxGap * 10) / 10, avgFilledPerMonth: Math.round((filledT.length / Math.max(1, months.length)) * 10) / 10,
       blocked: st[k].blocked,
-      recent: tr.slice(-15).map(({ createdT, fillT, ...x }) => x),
+      recent: tr.slice(-15).map(({ createdT, fillT, risk0, partialAt, banked, amb, ...x }) => x),
+      ambiguous: closed.filter((x) => x.amb).length,
+      medianRiskUsd: closed.length ? [...closed.map((x) => x.risk0)].sort((a, b) => a - b)[Math.floor(closed.length / 2)] : null,
     };
   });
   return {

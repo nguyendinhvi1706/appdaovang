@@ -4,7 +4,7 @@ import { api } from '@/lib/api';
 
 type Agg = { n: number; hit1: number | null; hit3: number | null; hit5: number | null; avg1: number | null; avg3: number | null; avg5: number | null; target: number; invalid: number; open: number; winRate: number | null };
 type Variant = { id: string; name: string; byGrade: Record<string, Agg>; traded: Agg; forcedOut: Agg; scoreCorr5: number | null; days: number };
-type SV = { id: string; name: string; created: number; filled: number; wins: number; losses: number; cancelled: number; open: number; winRate: number | null; avgRR: number | null; avgR: number | null; totalR: number; netR: number;
+type SV = { id: string; name: string; created: number; filled: number; wins: number; losses: number; cancelled: number; open: number; winRate: number | null; avgRR: number | null; avgWinR?: number | null; avgR: number | null; totalR: number; netR: number; medianRiskUsd?: number | null;
   perMonth: { month: string; created: number; filled: number; wins: number; losses: number; r: number }[]; monthsNoFill: number; monthsTotal: number; maxGapDays: number | null; avgFilledPerMonth: number; blocked: Record<string, number> };
 type SetupBt = { from: string; to: string; spreadUsd: number; variants: SV[]; notes: string[] };
 type Bt = { from: string; to: string; days: number; ranAt: string; baselineLong: { hit5: number | null; avg5: number | null }; variants: Variant[]; notes: string[]; setups?: SetupBt };
@@ -20,14 +20,14 @@ function SetupBlock({ sb }: { sb: SetupBt }) {
         <table className="w-full text-[13px]">
           <thead><tr className="text-[11px] text-gray-500 border-b border-border">
             <th className="text-left font-normal py-1">Cách lọc</th><th className="text-right font-normal px-1">Khớp/tháng</th><th className="text-right font-normal px-1">Tháng trống</th>
-            <th className="text-right font-normal px-1">Thắng/Thua</th><th className="text-right font-normal px-1">R:R TB</th><th className="text-right font-normal pl-1">Tổng (ròng)</th></tr></thead>
+            <th className="text-right font-normal px-1">Thắng/Thua</th><th className="text-right font-normal px-1">Thắng TB</th><th className="text-right font-normal pl-1">Tổng (ròng)</th></tr></thead>
           <tbody>{sb.variants.map((v, i) => (
             <tr key={v.id} className="border-b border-border/50">
               <td className={`py-1.5 pr-2 ${i === 0 ? 'font-semibold' : 'text-gray-300'}`}>{v.name}</td>
               <td className="text-right px-1 tabular-nums">{v.avgFilledPerMonth}</td>
               <td className="text-right px-1 tabular-nums text-gray-400">{v.monthsNoFill}/{v.monthsTotal}</td>
               <td className="text-right px-1 tabular-nums whitespace-nowrap">{v.wins}/{v.losses} <span className="text-gray-500">({pct(v.winRate)})</span></td>
-              <td className="text-right px-1 tabular-nums">{v.avgRR ?? '—'}</td>
+              <td className="text-right px-1 tabular-nums">{v.avgWinR != null ? `+${v.avgWinR}R` : '—'}</td>
               <td className={`text-right pl-1 tabular-nums ${rCls(v.netR)}`}>{rS(v.netR)}</td>
             </tr>))}</tbody>
         </table>
