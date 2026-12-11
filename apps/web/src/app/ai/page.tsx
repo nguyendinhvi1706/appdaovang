@@ -176,13 +176,13 @@ function TelegramCard() {
 
       {status.configured && !status.connected && (
         <div className="mt-2">
-          <p className="text-sm text-gray-400 mb-2">Kết nối để hệ thống TỰ ĐỘNG tìm setup mới mỗi ~15 phút và báo về Telegram — không cần mở app. Với vàng, setup chỉ được tạo theo CHIỀU LUẬN ĐIỂM (Bài 15); setup "Theo luận điểm" báo khi đã có quét thanh khoản + CHoCH, rồi báo tiếp khi giá chạm vùng vào lệnh, thắng hoặc thua.</p>
+          <p className="text-sm text-gray-400 mb-2">Kết nối để nhận báo Telegram mỗi sáng ~6h VN: luật "Mua giờ châu Á theo xu hướng" (1 lệnh/ngày, tự đóng 14h) — cùng các setup SMC/SK/ICT tự quét ~15 phút.</p>
           <a href={status.linkUrl!} target="_blank" rel="noreferrer" className="btn inline-block">🔗 Kết nối Telegram</a>
         </div>
       )}
       {status.connected && (
         <div className="mt-2">
-          <p className="text-sm text-gray-400 mb-2">Đang tự động quét mỗi ~15 phút và báo Telegram — với vàng chỉ tạo setup cùng chiều luận điểm, kể cả setup "Theo luận điểm" (báo khi đủ quét + CHoCH và khi giá chạm vùng vào lệnh).</p>
+          <p className="text-sm text-gray-400 mb-2">Mỗi sáng thứ 2–6 lúc ~6h VN app kiểm tra luật "Mua giờ châu Á": xu hướng 20 phiên tăng thì MUA và tự đóng lúc 14h, không thì báo "hôm nay không vào". Các setup SMC/SK/ICT vẫn tự quét ~15 phút (chưa kiểm chứng có lợi thế).</p>
           <div className="flex items-center gap-2 flex-wrap">
             <button className="px-3 py-2 rounded-lg border border-border hover:border-accent text-sm" onClick={test} disabled={busy}>Gửi thử</button>
             <button className="px-3 py-2 rounded-lg border border-border hover:border-red-400 text-sm text-gray-400" onClick={disconnect} disabled={busy}>Ngắt kết nối</button>
@@ -217,7 +217,7 @@ function SetupsTab() {
   const [setups, setSetups] = useState<Setup[]>([]);
   const [symbol, setSymbol] = useState('XAUUSD');
   const [direction, setDirection] = useState<'AUTO' | 'BUY' | 'SELL'>('AUTO');
-  const [method, setMethod] = useState<'SMC' | 'SK' | 'ICT' | 'THESIS'>('THESIS');
+  const [method, setMethod] = useState<'SMC' | 'SK' | 'ICT' | 'THESIS' | 'ASIA'>('ASIA');
   const [creating, setCreating] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
@@ -288,15 +288,16 @@ function SetupsTab() {
           <select className="input w-auto" value={symbol} onChange={(e) => setSymbol(e.target.value)}>
             {['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'BTC-USD'].map((s) => <option key={s}>{s}</option>)}
           </select>
-          <select className="input w-auto disabled:opacity-40" disabled={method === 'THESIS'} value={direction} onChange={(e) => setDirection(e.target.value as any)}
-            title={method === 'THESIS' ? 'Chiều lệnh do luận điểm quyết định' : "Auto: theo đúng xu hướng H1 (an toàn nhất). Buộc BUY/SELL: tự chọn hướng, kể cả ngược xu hướng (rủi ro cao hơn)."}>
+          <select className="input w-auto disabled:opacity-40" disabled={method === 'THESIS' || method === 'ASIA'} value={direction} onChange={(e) => setDirection(e.target.value as any)}
+            title={method === 'ASIA' ? 'Luật này chỉ MUA' : method === 'THESIS' ? 'Chiều lệnh do luận điểm quyết định' : "Auto: theo đúng xu hướng H1 (an toàn nhất). Buộc BUY/SELL: tự chọn hướng, kể cả ngược xu hướng (rủi ro cao hơn)."}>
             <option value="AUTO">Auto (theo xu hướng H1)</option>
             <option value="BUY">Buộc BUY</option>
             <option value="SELL">Buộc SELL</option>
           </select>
           <select className="input w-auto" value={method} onChange={(e) => setMethod(e.target.value as any)}
             title="SMC: Setup A+ (Sweep → CHOCH → Order Block + FVG). SK System: Golden Pocket 0.705-0.786 + xác nhận. ICT: quét thanh khoản + Killzone + Premium/Discount (chỉ ra setup trong giờ London 14-17h và New York 19-22h giờ VN). Cả ba đều CHƯA được kiểm chứng bằng backtest sau khi viết lại.">
-            <option value="THESIS">Theo luận điểm (Bài 15)</option>
+            <option value="ASIA">Mua giờ châu Á theo xu hướng (đã kiểm chứng)</option>
+            <option value="THESIS">Quét + CHoCH (đã ngừng tự động — thua backtest)</option>
             <option value="SMC">SMC — Setup A+</option>
             <option value="SK">SK System — Golden Pocket</option>
             <option value="ICT">ICT — quét thanh khoản</option>
@@ -344,6 +345,7 @@ function SetupsTab() {
                 </span>
                 <span className={`text-xs px-2 py-0.5 rounded-full border ${cls}`}>{label}</span>
                 {s.source === 'THESIS' && <span className="text-xs text-accent">(Theo luận điểm Bài 15)</span>}
+                {s.source === 'ASIA' && <span className="text-xs text-accent">(Mua giờ châu Á · đóng 14h VN)</span>}
                 {s.source === 'SMC' && <span className="text-xs text-blue-400">(SMC · AI diễn giải)</span>}
                 {s.source === 'SMC-ALGO' && <span className="text-xs text-gray-500">(SMC · lời giải mẫu)</span>}
                 {s.source === 'SK' && <span className="text-xs text-purple-400">(SK System · AI diễn giải)</span>}

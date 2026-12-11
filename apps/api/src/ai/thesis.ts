@@ -197,6 +197,24 @@ export function buildThesis(input: {
       (dx ? (dxyW < 1 ? ` · tương quan vàng–DXY ${corrTxt(cDx)} → chỉ tính ½ điểm` : ` · tương quan ${corrTxt(cDx)}`) : ''),
   });
 
+  // 3b. Quán tính giá (time-series momentum) — động lực lớn nhất của vàng theo WGC (mid-year 2026:
+  //     momentum ~24% biến động, lãi suất ~3%); TSMOM có bằng chứng trên hàng hoá suốt hơn 100 năm.
+  //     Hai thước đo 20 và 60 phiên cùng chiều → 1 điểm; ngược nhau → 0.
+  {
+    const cl = d1.map((c) => c.close);
+    const r = (n: number) => (cl.length > n ? (cl[cl.length - 1] / cl[cl.length - 1 - n] - 1) * 100 : null);
+    const r20 = r(20), r60 = r(60);
+    const s20 = r20 == null ? 0 : Math.sign(r20), s60 = r60 == null ? 0 : Math.sign(r60);
+    const m = s20 && s20 === s60 ? s20 : 0;
+    const f = (x: number | null) => (x == null ? 'thiếu' : `${x >= 0 ? '+' : ''}${x.toFixed(1)}%`);
+    raw.push({
+      key: 'momentum', name: 'Quán tính giá (20 và 60 phiên)', weight: 1,
+      state: r20 == null || r60 == null ? 'Thiếu dữ liệu' : m > 0 ? 'Cùng tăng → có lợi cho vàng' : m < 0 ? 'Cùng giảm → bất lợi cho vàng' : 'Ngược chiều nhau (tính 0)',
+      bear: -m,
+      detail: `Vàng ${f(r20)} sau 20 phiên, ${f(r60)} sau 60 phiên. Nguồn: World Gold Council (momentum là động lực lớn nhất 2026), Moskowitz–Ooi–Pedersen (2012).`,
+    });
+  }
+
   // 4. Lực không nhạy lãi suất (người dùng đánh giá — app không tự đoán được địa chính trị/NHTW)
   const nr = input.nonRate ?? null;
   const nrExpired = !!nr && Date.parse(nr.expiresAt) < now;
@@ -228,7 +246,10 @@ export function buildThesis(input: {
   const score = (dir: Dir) => {
     const s = dir === 'BEAR' ? 1 : -1;
     const base = raw.reduce((sum, f) => sum + f.bear * f.weight * s, 0);
-    const sw = sweepValid && ((dir === 'BULL' && sweep!.side === 'SSL') || (dir === 'BEAR' && sweep!.side === 'BSL')) ? 1 : 0;
+    // Cú quét KHÔNG còn được cộng vào điểm chọn chiều: trước đây mỗi cú quét tự kéo luận điểm theo chiều
+    // của nó (tự xác nhận vòng tròn → app đổi chiều BUY/SELL nhiều lần trong ngày). Nghiên cứu 2026 cũng cho
+    // thấy mức bị quét thường dự báo giá đi TIẾP chứ không đảo chiều. Cú quét giờ chỉ là thông tin tham khảo.
+    const sw = 0;
     return { base, sw, total: base + sw };
   };
   const bull = score('BULL'), bear = score('BEAR');
@@ -240,9 +261,9 @@ export function buildThesis(input: {
 
   const factors: Factor[] = raw.map((f) => ({ key: f.key, name: f.name, state: f.state, score: dir ? f.bear * f.weight * sgn : 0, detail: f.detail, weight: f.weight, editable: f.editable }));
   factors.push({
-    key: 'sweep', name: 'Sweep + CHoCH/BOS xác nhận',
+    key: 'sweep', name: 'Sweep + CHoCH/BOS (tham khảo — không tính điểm)',
     state: !sweep ? 'Chưa có' : sweepValid ? `Có — quét ${sweep.side} rồi ${sweep.confirm!.type} ${sweep.confirm!.tf}` : !sweep.closeBack ? 'Chưa — chỉ có bóng nến, chưa đóng cửa quay lại' : !sweep.confirm ? 'Chưa — chưa có CHoCH/BOS xác nhận' : 'Quá cũ (>48h)',
-    score: dir ? pick.sw : 0,
+    score: 0,
     detail: sweep ? `Quét ${sweep.side} ${sweep.level} (đáy/đỉnh cực trị ${sweep.extreme}) lúc ${new Date(sweep.sweepTime * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC` : 'Không thấy cú quét thanh khoản nào trên H1 trong 48 nến gần nhất.',
   });
 

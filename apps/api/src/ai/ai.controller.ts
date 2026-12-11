@@ -26,8 +26,8 @@ class CreateSetupDto {
   @IsOptional() @IsIn(['AUTO', 'BUY', 'SELL'])
   direction?: 'AUTO' | 'BUY' | 'SELL';
 
-  @IsOptional() @IsIn(['SMC', 'SK', 'ICT', 'THESIS'])
-  method?: 'SMC' | 'SK' | 'ICT' | 'THESIS';
+  @IsOptional() @IsIn(['SMC', 'SK', 'ICT', 'THESIS', 'ASIA'])
+  method?: 'SMC' | 'SK' | 'ICT' | 'THESIS' | 'ASIA';
 }
 
 @UseGuards(JwtAuthGuard)
@@ -82,6 +82,7 @@ export class AiController {
   @Post('setup')
   createSetup(@Request() req: any, @Body() dto: CreateSetupDto) {
     if (dto.method === 'THESIS') return this.svc.createThesisSetup(req.user.id, dto.symbol);
+    if (dto.method === 'ASIA') return this.svc.createAsiaSetup(req.user.id);
     return this.svc.createSetup(req.user.id, dto.symbol, dto.direction ?? 'AUTO', dto.method ?? 'SMC');
   }
 

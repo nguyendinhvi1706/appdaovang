@@ -151,7 +151,8 @@ export class TelegramService implements OnModuleInit {
     const chatId = await this.chatIdOf(userId);
     if (!chatId) return;
     const dirIcon = setup.direction === 'BUY' ? '🟢 BUY' : '🔴 SELL';
-    const methodLabel = setup.source === 'THESIS' ? 'Luận điểm Bài 15 (quét thanh khoản + CHoCH đã xác nhận) — chờ giá hồi về entry'
+    const methodLabel = setup.source === 'ASIA' ? '🌏 Mua giờ châu Á theo xu hướng 20 phiên — ĐÃ VÀO theo giá thị trường, tự đóng lúc 14h VN'
+      : setup.source === 'THESIS' ? 'Luận điểm Bài 15 (quét thanh khoản + CHoCH đã xác nhận) — chờ giá hồi về entry'
       : setup.source.startsWith('SK') ? 'SK System (Fibonacci)'
       : setup.source.startsWith('ICT') ? 'ICT (quét thanh khoản + Killzone) ⚠️ chưa kiểm chứng backtest'
       : setup.source.startsWith('SMC') ? 'SMC (Order Block/FVG)' : setup.source;
