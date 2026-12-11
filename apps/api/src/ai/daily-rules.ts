@@ -30,8 +30,13 @@ export type DRuleResult = {
   verdict: 'ĐẠT' | 'KHÔNG ĐẠT';
   recent: DTrade[];
 };
+export type FixedRuleResult = {
+  id: string; name: string; source: string; desc: string;
+  all: DStats; y2025: DStats; y2026: DStats; verdict: 'ĐẠT' | 'KHÔNG ĐẠT'; recent: DTrade[];
+};
 export type DailyRulesResult = {
   from: string; to: string; split: string; spreadUsd: number; days: number;
+  fixed?: FixedRuleResult[];
   random: { avgR: number; totalROOS: number; note: string };
   rules: DRuleResult[];
   notes: string[];
@@ -300,7 +305,82 @@ export function runDailyRulesBacktest(input: { h1: Candle[]; d1: Candle[]; sprea
     }
   }
 
+  // ---- Giả thuyết lấy từ NGHIÊN CỨU đã công bố (không dò tham số) → kiểm tra trên toàn bộ dữ liệu ----
+  const mom = (d: Day, n: number): Dir | 0 => {
+    const c = ctx.d1Close(d.key, n + 1);
+    if (c.length < n + 1) return 0;
+    return c[c.length - 1] > c[0] ? 1 : -1;
+  };
+  const atHour = (d: Day, h: number) => d.bars.findIndex((b) => hourOf(b.time) === h);
+  const fixedDefs: { id: string; name: string; source: string; desc: string; run: (d: Day, i: number) => DTrade | null }[] = [
+    {
+      id: 'asiaLong', name: 'Mua giờ châu Á',
+      source: 'Blose & Gondhalekar (2014, 2018); luận văn CBS "Gold price dynamics around the clock"; WGC: vàng tăng giờ châu Á, giảm giờ Âu–Mỹ',
+      desc: 'MUA lúc 06h VN (23:00 UTC), đóng lúc 14h VN (07:00 UTC, mở phiên Âu). SL khẩn cấp 0,5 × ATR ngày.',
+      run: (d, i) => {
+        const a = atrBefore(days, i), k = atHour(d, 23);
+        if (!a || k < 0) return null;
+        const e = d.bars[k].open;
+        return simulate(d.bars, k, 1, e, e - 0.5 * a, null, d.start + 9 * HOUR, spread, true, d.key);
+      },
+    },
+    {
+      id: 'asiaLongMom', name: 'Mua giờ châu Á khi xu hướng 20 ngày tăng',
+      source: 'Như trên + quán tính chuỗi thời gian (Moskowitz–Ooi–Pedersen 2012; WGC: momentum là động lực lớn nhất 2026)',
+      desc: 'Như luật trên nhưng chỉ vào khi giá đóng cửa hôm qua cao hơn 20 phiên trước.',
+      run: (d, i) => {
+        if (mom(d, 20) !== 1) return null;
+        const a = atrBefore(days, i), k = atHour(d, 23);
+        if (!a || k < 0) return null;
+        const e = d.bars[k].open;
+        return simulate(d.bars, k, 1, e, e - 0.5 * a, null, d.start + 9 * HOUR, spread, true, d.key);
+      },
+    },
+    {
+      id: 'usShort', name: 'Bán giờ Mỹ',
+      source: 'Blose & Gondhalekar: lợi nhuận phiên ngày COMEX âm; FXStreet/WGC 2026: các nhịp giảm chủ yếu ở giờ Mỹ',
+      desc: 'BÁN lúc 20h VN (13:00 UTC), đóng lúc 3h VN (20:00 UTC). SL khẩn cấp 0,5 × ATR ngày.',
+      run: (d, i) => {
+        const a = atrBefore(days, i), k = atHour(d, 13);
+        if (!a || k < 0) return null;
+        const e = d.bars[k].open;
+        return simulate(d.bars, k, -1, e, e + 0.5 * a, null, d.start + 22 * HOUR, spread, true, d.key);
+      },
+    },
+    {
+      id: 'pdhTrend', name: 'Phá đỉnh/đáy hôm qua theo xu hướng 50 ngày',
+      source: 'Preprint Mahadzva 2026: mức bị quét dự báo giá đi TIẾP (65/66 lần), không đảo chiều; Osler 2005: xu hướng tăng tốc khi chạm cụm lệnh dừng',
+      desc: 'Từ 14h VN, giá phá đỉnh hôm qua khi xu hướng 50 ngày tăng → MUA; phá đáy khi xu hướng giảm → BÁN. SL 0,6 × ATR, TP 1,5R, đóng 3h VN.',
+      run: (d, i) => {
+        if (i < 1) return null;
+        const m = mom(d, 50), prev = days[i - 1], a = atrBefore(days, i);
+        if (!m || !a) return null;
+        const from = d.start + 9 * HOUR, exitAt = d.start + 22 * HOUR;
+        if (d.bars.some((b) => b.time < from && (b.high >= prev.high || b.low <= prev.low))) return null;
+        for (let j = 0; j < d.bars.length; j++) {
+          const b = d.bars[j];
+          if (b.time < from) continue;
+          if (b.time >= exitAt) return null;
+          const up = b.high >= prev.high, dn = b.low <= prev.low;
+          if (up && dn) return null;
+          if (!up && !dn) continue;
+          if ((up ? 1 : -1) !== m) return null; // phá ngược xu hướng → bỏ ngày
+          const lvl = up ? prev.high : prev.low, fill = up ? Math.max(lvl, b.open) : Math.min(lvl, b.open), risk = 0.6 * a;
+          return simulate(d.bars, j, m, fill, fill - m * risk, fill + m * 1.5 * risk, exitAt, spread, false, d.key);
+        }
+        return null;
+      },
+    },
+  ];
+  const fixed: FixedRuleResult[] = fixedDefs.map((f) => {
+    const tr = days.map((d, i) => f.run(d, i)).filter((t): t is DTrade => !!t);
+    const all = stats(tr), y25 = stats(tr.filter((t) => t.day < SPLIT)), y26 = stats(tr.filter((t) => t.day >= SPLIT));
+    const ok = all.n >= 60 && (all.avgR ?? 0) > 0 && (all.tStat ?? 0) >= 2 && (y25.avgR ?? 0) > 0 && (y26.avgR ?? 0) > 0;
+    return { id: f.id, name: f.name, source: f.source, desc: f.desc, all, y2025: y25, y2026: y26, verdict: ok ? 'ĐẠT' : 'KHÔNG ĐẠT', recent: tr.slice(-10) };
+  });
+
   return {
+    fixed,
     from: days[0].key, to: days[days.length - 1].key, split: SPLIT, spreadUsd: spread, days: days.length,
     random: { avgR: r3(sumR / Math.max(1, cnt)), totalROOS: r3(oosTot / RUNS), note: 'Vào lệnh MUA/BÁN ngẫu nhiên lúc 14h VN, SL 1×ATR, TP 1R — trung bình 200 lần gieo.' },
     rules,
