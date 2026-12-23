@@ -15,6 +15,7 @@ const nav = [
   { href: '/replay', label: 'Replay', icon: '⏯️' },
   { href: '/watchlist', label: 'Watchlist', icon: '⭐' },
   { href: '/accounts', label: 'Tài khoản MT5', icon: '💼' },
+  { href: '/bot', label: 'Bot lướt nhanh', icon: '⚡' },
   { href: '/journal', label: 'Nhật ký', icon: '📓' },
   { href: '/risk', label: 'Risk Manager', icon: '🛡️' },
   { href: '/community', label: 'Cộng đồng', icon: '🌍' },
@@ -48,7 +49,7 @@ const tabs = [
   { href: '/dashboard', label: 'Tổng quan', icon: '📊' },
   { href: '/ai', label: 'AI Trader', icon: '🤖' },
   { href: '/thesis', label: 'Luận điểm', icon: '🧭' },
-  { href: '/volatility', label: 'Biến động', icon: '🌡️' },
+  { href: '/bot', label: 'Bot', icon: '⚡' },
   { href: '/accounts', label: 'Tài khoản', icon: '💼' },
 ];
 

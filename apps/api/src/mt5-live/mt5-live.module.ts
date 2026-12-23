@@ -7,5 +7,6 @@ import { Mt5LiveService } from './mt5-live.service';
   imports: [TelegramModule],
   controllers: [Mt5LiveController],
   providers: [Mt5LiveService],
+  exports: [Mt5LiveService],
 })
 export class Mt5LiveModule {}

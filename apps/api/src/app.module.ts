@@ -6,6 +6,7 @@ import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './auth/auth.module';
 import { Mt5AccountsModule } from './mt5-accounts/mt5-accounts.module';
 import { Mt5LiveModule } from './mt5-live/mt5-live.module';
+import { Mt5BotModule } from './mt5-bot/mt5-bot.module';
 import { WatchlistModule } from './watchlist/watchlist.module';
 import { JournalModule } from './journal/journal.module';
 import { MarketModule } from './market/market.module';
@@ -27,6 +28,7 @@ import { TelegramModule } from './telegram/telegram.module';
     AuthModule,
     Mt5AccountsModule,
     Mt5LiveModule,
+    Mt5BotModule,
     WatchlistModule,
     JournalModule,
     MarketModule,

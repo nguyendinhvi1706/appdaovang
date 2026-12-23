@@ -105,6 +105,11 @@ export class Mt5LiveService implements OnModuleInit, OnModuleDestroy {
     return { userId, st };
   }
 
+  /** Dùng chung key cho màn hình Bot */
+  async userOfKey(key: unknown): Promise<string> {
+    return (await this.auth(key)).userId;
+  }
+
   // ---------- EA gửi lên ----------
 
   async push(key: unknown, body: unknown) {

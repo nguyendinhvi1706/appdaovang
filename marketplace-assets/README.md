@@ -146,3 +146,9 @@ EA **chỉ xem** cho tab "Tài khoản": gửi số dư, lệnh mở, lịch s�
 1. App → Tài khoản → Tạo key.
 2. MT5 → Tools → Options → Expert Advisors → tick "Allow WebRequest for listed URL", thêm `https://appdaovang-api-olkp.onrender.com`.
 3. Gắn EA vào một biểu đồ trống, dán key vào `InpKey`.
+
+## AppDaoVang_BotLuot.mq5
+Bot lướt nhanh XAUUSD, bấm Chạy / Tạm dừng / Dừng từ màn hình Bot của app. **Chỉ chạy tài khoản demo** (EA và máy chủ đều chặn tài khoản thật).
+- Mỗi lệnh có SL và TP trên máy chủ sàn; tự dừng khi chạm mức lỗ của phiên; ngừng vào lệnh khi mất liên lạc với app quá 2 phút.
+- Dùng chung key và địa chỉ WebRequest với AppDaoVang_TaiKhoan, gắn trên biểu đồ riêng.
+- Trong Strategy Tester bot tự chạy theo thông số ở tab Inputs.
