@@ -22,6 +22,8 @@ model User {
   marketItems MarketItem[]
   marketRatings MarketRating[]
   aiSetups    AiSetup[]
+  mt5Link      Mt5Link?
+  mt5Snapshots Mt5Snapshot[]
 }
 
 model Mt5Account {
@@ -209,4 +211,30 @@ model ThesisLog {
 
   @@unique([userId, symbol, tradeDate])
   @@index([userId, createdAt])
+}
+
+/// Key để EA "AppDaoVang_TaiKhoan" gửi số liệu tài khoản MT5 lên app. Chỉ lưu mã băm SHA-256 của key.
+model Mt5Link {
+  id           String   @id @default(cuid())
+  userId       String   @unique
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  keyHash      String   @unique
+  lossPct      Float    @default(5)     // báo Telegram khi lỗ trong ngày chạm mức này (%), 0 = tắt
+  offlineAlert Boolean  @default(true)  // báo khi MT5 mất kết nối lúc còn lệnh mở
+  createdAt    DateTime @default(now())
+}
+
+/// Bản chụp cuối của từng tài khoản MT5, để app vẫn xem được khi MT5 đã tắt.
+/// Số liệu trực tiếp nằm trong RAM; bảng này chỉ ghi thưa để database Neon được ngủ.
+model Mt5Snapshot {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  login     String
+  data      Json
+  history   Json?
+  seenAt    DateTime
+  alertDay  String?  // ngày (giờ server sàn) đã báo lỗ, để không báo lặp
+
+  @@unique([userId, login])
 }

@@ -140,3 +140,9 @@ Riêng chỉ báo SK phân biệt rõ hai trạng thái: **chạm Golden Pocket*
 3. **Nhìn đúng chỉ số**: Profit Factor, Expectancy, Max Drawdown — không phải Win Rate
 4. **Chia đôi giai đoạn**: kết quả nửa sau có giống nửa đầu không? Nếu chỉ nửa đầu đẹp thì đó là khớp nhiễu quá khứ, thực chiến sẽ thua
 5. **Đừng tối ưu tham số cho tới khi đẹp**: thử đủ nhiều tổ hợp thì luôn tìm được bộ số cho lãi trên quá khứ. Đó là cái bẫy phổ biến nhất, và là lý do phần lớn EA có backtest đẹp lại cháy tài khoản khi chạy thật.
+
+## AppDaoVang_TaiKhoan.mq5
+EA **chỉ xem** cho tab "Tài khoản": gửi số dư, lệnh mở, lịch sử và lãi/lỗ theo ngày lên app. Không đặt/đóng lệnh, không gửi tên chủ tài khoản hay mật khẩu.
+1. App → Tài khoản → Tạo key.
+2. MT5 → Tools → Options → Expert Advisors → tick "Allow WebRequest for listed URL", thêm `https://appdaovang-api-olkp.onrender.com`.
+3. Gắn EA vào một biểu đồ trống, dán key vào `InpKey`.

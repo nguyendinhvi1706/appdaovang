@@ -43,18 +43,19 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-/** Thanh tab dưới cùng trên điện thoại — 4 mục dùng nhiều nhất + nút mở menu đầy đủ */
+/** Thanh tab dưới cùng trên điện thoại — 5 mục dùng nhiều nhất + nút mở menu đầy đủ */
 const tabs = [
   { href: '/dashboard', label: 'Tổng quan', icon: '📊' },
   { href: '/ai', label: 'AI Trader', icon: '🤖' },
   { href: '/thesis', label: 'Luận điểm', icon: '🧭' },
   { href: '/volatility', label: 'Biến động', icon: '🌡️' },
+  { href: '/accounts', label: 'Tài khoản', icon: '💼' },
 ];
 
 function BottomTabs({ onMenu }: { onMenu: () => void }) {
   const pathname = usePathname();
   return (
-    <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-panel/95 backdrop-blur border-t border-border grid grid-cols-5"
+    <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-panel/95 backdrop-blur border-t border-border grid grid-cols-6"
       style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
       {tabs.map((t) => {
         const active = pathname === t.href;

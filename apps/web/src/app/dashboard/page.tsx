@@ -5,16 +5,17 @@ import AppShell from '@/components/AppShell';
 import GoldPrice from '@/components/GoldPrice';
 import TradingViewChart from '@/components/TradingViewChart';
 import { api } from '@/lib/api';
+import { fmt, type LiveAccount, type Overview } from '@/lib/mt5live';
 
 type Stats = { total: number; open: number; wins: number; losses: number; winRate: number; totalPnl: number };
 
 export default function DashboardPage() {
   const [stats, setStats] = useState<Stats | null>(null);
-  const [accounts, setAccounts] = useState<any[]>([]);
+  const [live, setLive] = useState<LiveAccount | null>(null);
 
   useEffect(() => {
     api<Stats>('/journal/stats').then(setStats).catch(() => {});
-    api<any[]>('/mt5-accounts').then(setAccounts).catch(() => {});
+    api<Overview>('/mt5-live').then((o) => setLive(o.accounts[0] ?? null)).catch(() => {});
   }, []);
 
   return (
@@ -30,9 +31,11 @@ export default function DashboardPage() {
           </div>
         </div>
         <div className="card">
-          <div className="text-sm text-gray-400">Tài khoản MT5</div>
-          <div className="text-3xl font-bold mt-1">{accounts.length}</div>
-          <Link href="/accounts" className="text-sm text-accent mt-1 inline-block">Quản lý →</Link>
+          <div className="text-sm text-gray-400">Tài khoản MT5{live ? ` ${live.login}${live.demo ? ' (demo)' : ''}` : ''}</div>
+          <div className="text-3xl font-bold mt-1 tabular-nums">{live ? fmt(live.equity) : 'Chưa nối'}</div>
+          <Link href="/accounts" className="text-sm text-accent mt-1 inline-block">
+            {live ? `${live.online ? 'Đang cập nhật' : 'Ngoại tuyến'} · Xem chi tiết →` : 'Kết nối MT5 →'}
+          </Link>
         </div>
       </div>
       <div className="card p-0"

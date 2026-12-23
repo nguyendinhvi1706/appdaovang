@@ -5,6 +5,7 @@ import { join } from 'path';
 import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './auth/auth.module';
 import { Mt5AccountsModule } from './mt5-accounts/mt5-accounts.module';
+import { Mt5LiveModule } from './mt5-live/mt5-live.module';
 import { WatchlistModule } from './watchlist/watchlist.module';
 import { JournalModule } from './journal/journal.module';
 import { MarketModule } from './market/market.module';
@@ -25,6 +26,7 @@ import { TelegramModule } from './telegram/telegram.module';
     PrismaModule,
     AuthModule,
     Mt5AccountsModule,
+    Mt5LiveModule,
     WatchlistModule,
     JournalModule,
     MarketModule,
