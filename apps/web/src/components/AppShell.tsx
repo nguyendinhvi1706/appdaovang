@@ -15,7 +15,7 @@ const nav = [
   { href: '/replay', label: 'Replay', icon: '⏯️' },
   { href: '/watchlist', label: 'Watchlist', icon: '⭐' },
   { href: '/accounts', label: 'Tài khoản MT5', icon: '💼' },
-  { href: '/bot', label: 'Bot lướt nhanh', icon: '⚡' },
+  { href: '/bot', label: 'Bot giao dịch', icon: '⚡' },
   { href: '/journal', label: 'Nhật ký', icon: '📓' },
   { href: '/risk', label: 'Risk Manager', icon: '🛡️' },
   { href: '/community', label: 'Cộng đồng', icon: '🌍' },

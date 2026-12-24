@@ -152,3 +152,9 @@ Bot lướt nhanh XAUUSD, bấm Chạy / Tạm dừng / Dừng từ màn hình B
 - Mỗi lệnh có SL và TP trên máy chủ sàn; tự dừng khi chạm mức lỗ của phiên; ngừng vào lệnh khi mất liên lạc với app quá 2 phút.
 - Dùng chung key và địa chỉ WebRequest với AppDaoVang_TaiKhoan, gắn trên biểu đồ riêng.
 - Trong Strategy Tester bot tự chạy theo thông số ở tab Inputs.
+
+## AppDaoVang_BotDCA.mq5
+Bot DCA vàng có giới hạn lỗ, điều khiển từ màn hình Bot. **Chỉ chạy tài khoản demo.**
+- Mở rổ theo xu hướng 20 ngày; giá đi ngược một khoảng (theo biên độ nến 1 giờ) thì vào thêm; chốt cả rổ khi vượt giá trung bình.
+- SL chung của cả rổ đặt sẵn trên sàn. Lot tự tính để lỗ một rổ không vượt mức đã đặt.
+- Nhớ rổ đang mở khi MT5 khởi động lại.

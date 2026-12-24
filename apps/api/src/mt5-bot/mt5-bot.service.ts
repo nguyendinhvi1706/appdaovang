@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Mt5LiveService } from '../mt5-live/mt5-live.service';
-import { BotConfig, BotEvent, BotState, cleanBot, parseConfig } from './mt5-bot.types';
+import { BotConfig, BotEvent, BotState, cleanBot, LIMITS, parseConfig } from './mt5-bot.types';
 
 type Bot = {
   state: BotState; seenAt: number; run: number; lastEvent: number; events: BotEvent[]; points: [number, number][];
@@ -56,9 +56,9 @@ export class Mt5BotService {
 
     const c = bot.cmd;
     if (c && (clean.state.lastCmd >= c.id || Date.now() - c.at > CMD_TTL_MS)) bot.cmd = undefined;
-    // Chuỗi đơn giản để MQL5 dễ tách: id|lệnh|lot|số lệnh|lỗ %|kiểu|chốt lời|cắt lỗ|spread
+    // Chuỗi đơn giản để MQL5 dễ tách: id|lệnh|các cài đặt theo thứ tự trong LIMITS
     const p = bot.cmd;
-    const cmd = p ? [p.id, p.action, p.config.lot, p.config.max, p.config.lossPct, p.config.mode, p.config.tp, p.config.sl, p.config.spread].join('|') : '';
+    const cmd = p ? [p.id, p.action, ...LIMITS[clean.state.kind].map(([k]) => p.config[k])].join('|') : '';
     return { ok: 1, ev: bot.lastEvent, cmd };
   }
 
@@ -80,7 +80,7 @@ export class Mt5BotService {
     if (!bot.state.demo) throw new BadRequestException('Bot chỉ chạy trên tài khoản demo');
     let config = bot.cmd?.config ?? bot.state.config;
     if (body.config !== undefined) {
-      const c = parseConfig(body.config);
+      const c = parseConfig(bot.state.kind, body.config);
       if (!c) throw new BadRequestException('Cài đặt ngoài giới hạn cho phép');
       config = c;
     }
