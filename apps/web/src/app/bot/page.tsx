@@ -204,7 +204,7 @@ function Config({ bot, send }: { bot: Bot; send: (a: string, c?: BotConfig) => P
           </label>
         ))}
       </div>
-      {!bad && bot.kind === 'DCA' && <p className="text-sm mt-4 rounded-lg bg-surface px-3 py-2.5">Rổ thắng thì nhỏ, rổ thua mất tới <b className="text-accent">{fmt((bot.equity * cur.risk) / 100, 0)} {bot.currency}</b>. Đừng chỉ nhìn tỷ lệ thắng.</p>}
+      {!bad && bot.kind === 'DCA' && <p className="text-sm mt-4 rounded-lg bg-surface px-3 py-2.5">Rổ thắng thì nhỏ, rổ thua mất tới <b className="text-accent">{fmt((bot.equity * cur.risk) / 100, 0)} {bot.currency}</b>. Trên 14 năm, thông số mặc định thắng 81% số rổ nhưng chỉ hoà vốn, và với 5% mỗi rổ có lúc mất 75% vốn. <Link href="/lab#dca" className="text-accent underline underline-offset-4">Xem kiểm định</Link></p>}
       {!bad && bot.kind === 'SCALP' && <p className="text-sm mt-4 rounded-lg bg-surface px-3 py-2.5">Với mức này bot phải thắng trên <b className="text-accent">{breakEven(cur).toFixed(0)}%</b> số lệnh mới có lãi.</p>}
       <div className="flex items-center gap-3 mt-4 flex-wrap">
         <button className="btn" onClick={save} disabled={!changed || !bot.online}>Lưu cài đặt</button>

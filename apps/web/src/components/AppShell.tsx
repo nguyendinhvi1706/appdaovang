@@ -4,41 +4,48 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { getToken, logout } from '@/lib/api';
 
-const nav = [
-  { href: '/dashboard', label: 'Dashboard', icon: '📊' },
-  { href: '/ai', label: 'AI Trader', icon: '🤖' },
-  { href: '/thesis', label: 'Luận điểm', icon: '🧭' },
-  { href: '/volatility', label: 'Biến động', icon: '🌡️' },
-  { href: '/chart', label: 'Biểu đồ', icon: '📈' },
-  { href: '/smc', label: 'SMC', icon: '🧠' },
-  { href: '/backtest', label: 'Backtest', icon: '🧪' },
-  { href: '/replay', label: 'Replay', icon: '⏯️' },
-  { href: '/watchlist', label: 'Watchlist', icon: '⭐' },
-  { href: '/accounts', label: 'Tài khoản MT5', icon: '💼' },
-  { href: '/bot', label: 'Bot giao dịch', icon: '⚡' },
-  { href: '/journal', label: 'Nhật ký', icon: '📓' },
-  { href: '/risk', label: 'Risk Manager', icon: '🛡️' },
-  { href: '/community', label: 'Cộng đồng', icon: '🌍' },
-  { href: '/marketplace', label: 'Marketplace', icon: '🛒' },
-  { href: '/calendar', label: 'Lịch kinh tế', icon: '🗓️' },
-  { href: '/news', label: 'Tin tức', icon: '📰' },
+const nav: { group: string; items: { href: string; label: string; icon: string }[] }[] = [
+  { group: 'Giao dịch', items: [
+    { href: '/today', label: 'Hôm nay', icon: '🎯' },
+    { href: '/lab', label: 'Kiểm định', icon: '🔬' },
+    { href: '/accounts', label: 'Tài khoản MT5', icon: '💼' },
+    { href: '/bot', label: 'Bot giao dịch', icon: '⚡' },
+    { href: '/journal', label: 'Nhật ký', icon: '📓' },
+    { href: '/risk', label: 'Tính rủi ro', icon: '🛡️' },
+  ] },
+  { group: 'Phân tích', items: [
+    { href: '/ai', label: 'AI Trader', icon: '🤖' },
+    { href: '/thesis', label: 'Luận điểm', icon: '🧭' },
+    { href: '/volatility', label: 'Biến động', icon: '🌡️' },
+    { href: '/chart', label: 'Biểu đồ', icon: '📈' },
+    { href: '/smc', label: 'SMC', icon: '🧠' },
+    { href: '/calendar', label: 'Lịch kinh tế', icon: '🗓️' },
+    { href: '/news', label: 'Tin tức', icon: '📰' },
+  ] },
+  { group: 'Khác', items: [
+    { href: '/dashboard', label: 'Tổng quan', icon: '📊' },
+    { href: '/backtest', label: 'Backtest', icon: '🧪' },
+    { href: '/replay', label: 'Tua lại phiên', icon: '⏯️' },
+    { href: '/watchlist', label: 'Danh sách theo dõi', icon: '⭐' },
+    { href: '/community', label: 'Cộng đồng', icon: '🌍' },
+    { href: '/marketplace', label: 'Chợ công cụ', icon: '🛒' },
+  ] },
 ];
 
 function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   return (
-    <nav className="space-y-1 flex-1 overflow-y-auto">
-      {nav.map((n) => (
-        <Link
-          key={n.href}
-          href={n.href}
-          onClick={onNavigate}
-          className={`block px-3 py-2 rounded-lg text-sm hover:bg-surface transition ${
-            pathname === n.href ? 'bg-surface text-accent font-semibold' : ''
-          }`}
-        >
-          {n.icon} {n.label}
-        </Link>
+    <nav className="flex-1 overflow-y-auto -mx-1 px-1">
+      {nav.map((g) => (
+        <div key={g.group} className="mb-4">
+          <div className="px-3 pb-1 text-xs text-gray-500">{g.group}</div>
+          {g.items.map((n) => (
+            <Link key={n.href} href={n.href} onClick={onNavigate} aria-current={pathname === n.href ? 'page' : undefined}
+              className={`flex items-center min-h-[40px] px-3 rounded-lg text-sm hover:bg-surface transition ${pathname === n.href ? 'bg-surface text-accent font-semibold' : ''}`}>
+              <span className="w-7">{n.icon}</span>{n.label}
+            </Link>
+          ))}
+        </div>
       ))}
     </nav>
   );
@@ -46,9 +53,9 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
 
 /** Thanh tab dưới cùng trên điện thoại — 5 mục dùng nhiều nhất + nút mở menu đầy đủ */
 const tabs = [
-  { href: '/dashboard', label: 'Tổng quan', icon: '📊' },
-  { href: '/ai', label: 'AI Trader', icon: '🤖' },
-  { href: '/thesis', label: 'Luận điểm', icon: '🧭' },
+  { href: '/today', label: 'Hôm nay', icon: '🎯' },
+  { href: '/lab', label: 'Kiểm định', icon: '🔬' },
+  { href: '/ai', label: 'AI', icon: '🤖' },
   { href: '/bot', label: 'Bot', icon: '⚡' },
   { href: '/accounts', label: 'Tài khoản', icon: '💼' },
 ];

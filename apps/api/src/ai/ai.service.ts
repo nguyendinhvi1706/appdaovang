@@ -7,9 +7,9 @@ import { atr, Candle, ema, rsi, swingLevels } from './indicators';
 import { llmChat, LlmError, LlmMessage } from './llm';
 import { buildFacts, Facts, factsToText, validateReply } from './analysis';
 import { buildThesis, NonRateForce, Thesis, thesisToText } from './thesis';
-import { runDailyRulesBacktest } from './daily-rules';
 import { aggregate, BtResult, evaluateOutcome, runThesisBacktest, runSetupBacktest } from './thesis-backtest';
 import { SeriesPoint } from '../market/macro.service';
+import { PrefsService } from '../daily/prefs.service';
 import { MacroService } from '../market/macro.service';
 import { detectStructure, detectSwings, Swing } from '../smc/smc.engine';
 // Dùng chung hàm với Backtest — bảo đảm logic chạy thật ĐÚNG BẰNG logic đã được đo lường
@@ -128,6 +128,7 @@ export class AiService implements OnModuleInit {
     private market: MarketService,
     private telegram: TelegramService,
     private macro: MacroService,
+    private prefs: PrefsService,
   ) {}
 
   onModuleInit() {
@@ -139,7 +140,6 @@ export class AiService implements OnModuleInit {
     // phí (VD UptimeRobot) nếu muốn báo gần như tức thời.
     setInterval(() => {
       this.checkAllOpenSetups().catch(() => {});
-      this.asiaTick().catch((e) => this.logger.warn(`asiaTick: ${e?.message ?? e}`));
     }, 90_000);
 
     // Tự động tìm setup mới cho người dùng đã kết nối Telegram — kể cả khi họ không mở app,
@@ -181,8 +181,9 @@ export class AiService implements OnModuleInit {
       const hasOpen = (symbol: string, method: 'SMC' | 'SK' | 'ICT') =>
         open.some((o) => o.symbol === symbol.toUpperCase() && o.source.startsWith(method));
 
-      // Setup "Theo luận điểm" (quét + CHoCH) KHÔNG còn tự tạo: backtest 2 năm −14R và chạy thật 12/2026 thua
-      // 9/10 lệnh. Thay bằng luật "Mua giờ châu Á theo xu hướng" (asiaTick) — vẫn tạo tay được nếu muốn thử.
+      // SMC, SK, ICT đều lỗ khi chấm trên 14 năm dữ liệu (xem trang Kiểm định) nên mặc định không tự quét.
+      // Người dùng bật lại được bằng "Tín hiệu thử nghiệm". Lệnh hằng ngày nằm ở daily/daily.service.ts.
+      if (!(await this.prefs.get(u.id)).lab) continue;
 
       for (const symbol of symbols) {
         for (const method of ['SMC', 'SK', 'ICT'] as const) {
@@ -402,70 +403,9 @@ export class AiService implements OnModuleInit {
       h1, h4, d1, y2, real10, dxy,
       onProgress: (done, total) => { this.btJob.progress = Math.round((done / total) * 100); },
     });
-    step('Backtest 4 luật 1 lệnh/ngày (chọn tham số trên 2025, kiểm tra trên 2026)');
-    await pause(10);
-    const daily = runDailyRulesBacktest({ h1, d1 });
-    const value = JSON.stringify({ ...result, setups, daily, ranAt: new Date().toISOString(), data: { h1: h1.length, h4: h4.length, d1: d1.length, y2: y2.length, real10: real10.length, dxy: dxy.length } });
+    const value = JSON.stringify({ ...result, setups, ranAt: new Date().toISOString(), data: { h1: h1.length, h4: h4.length, d1: d1.length, y2: y2.length, real10: real10.length, dxy: dxy.length } });
     await this.prisma.appSetting.upsert({ where: { key: 'thesis-backtest:result' }, create: { key: 'thesis-backtest:result', value }, update: { value } });
     this.btJob = { ...this.btJob, status: 'done', step: 'Xong', progress: 100, finishedAt: new Date().toISOString() };
-  }
-
-  // ---- Luật "Mua giờ châu Á khi xu hướng 20 ngày tăng" (ĐẠT backtest 01/2025–12/2026: 278 lệnh, +0,10R/lệnh, t 2,18) ----
-  //  Mỗi ngày giao dịch lúc 23:00 UTC (06h VN): nếu giá đóng cửa hôm nay > 20 phiên trước → MUA theo giá spot,
-  //  SL khẩn cấp 0,5 × ATR ngày, đóng lúc 07:00 UTC (14h VN). Lệnh không qua giờ chốt phiên nên không có swap.
-  private asiaDone = new Set<string>();
-
-  private async asiaTick() {
-    const now = new Date();
-    const h = now.getUTCHours(), mi = now.getUTCMinutes(), wd = now.getUTCDay();
-    if (!(h === 23 && mi < 45)) return; // cửa sổ vào lệnh 06:00–06:45 giờ VN
-    if (wd === 5 || wd === 6) return; // tối thứ 6, thứ 7 (UTC) → sáng thứ 7/CN giờ VN: thị trường đóng
-    const day = now.toISOString().slice(0, 10);
-    if (!this.tgUsersCache || Date.now() - this.tgUsersCache.at > AiService.USER_TTL) {
-      const rows = await this.prisma.user.findMany({ where: { telegramChatId: { not: null } }, select: { id: true } });
-      this.tgUsersCache = { ids: rows.map((r) => r.id), at: Date.now() };
-    }
-    for (const userId of this.tgUsersCache.ids) {
-      const key = `${userId}:${day}`;
-      if (this.asiaDone.has(key)) continue;
-      this.asiaDone.add(key);
-      await this.createAsiaSetup(userId, true).catch((e) => { this.asiaDone.delete(key); this.logger.warn(`asia ${userId}: ${e?.message ?? e}`); });
-    }
-  }
-
-  async createAsiaSetup(userId: string, notifyNoTrade = false) {
-    const symbol = 'XAUUSD';
-    const now = new Date();
-    const day = now.toISOString().slice(0, 10);
-    if (now.getUTCHours() !== 23 || now.getUTCDay() === 5 || now.getUTCDay() === 6) {
-      return { noTrade: true, reason: 'Luật này chỉ vào lệnh trong khung 06:00–06:59 sáng giờ VN (thứ 2 → thứ 6) — app tự chạy và báo Telegram, không cần bấm.' };
-    }
-    const since = new Date(Date.now() - 6 * 3600_000);
-    const dup = await this.prisma.aiSetup.findFirst({ where: { userId, symbol, source: 'ASIA', createdAt: { gte: since } } });
-    if (dup) return { noTrade: true, reason: 'Hôm nay đã có lệnh giờ châu Á.' };
-    const [d1, q] = await Promise.all([this.market.candles(symbol, '1d'), this.market.quote(symbol).catch(() => null)]);
-    const bars = d1.filter((c) => new Date(c.time * 1000).toISOString().slice(0, 10) <= day);
-    if (bars.length < 22 || q?.price == null) throw new Error('Thiếu dữ liệu giá');
-    const last = bars[bars.length - 1].close, ref = bars[bars.length - 21].close;
-    const tr = bars.slice(-15).map((c, i, a) => (i ? Math.max(c.high - c.low, Math.abs(c.high - a[i - 1].close), Math.abs(c.low - a[i - 1].close)) : 0)).slice(1);
-    const atrD = tr.reduce((x, y) => x + y, 0) / tr.length;
-    if (last <= ref) {
-      const reason = `Xu hướng 20 phiên không tăng (đóng cửa ${last.toFixed(2)} ≤ 20 phiên trước ${ref.toFixed(2)}) — hôm nay KHÔNG vào lệnh giờ châu Á.`;
-      if (notifyNoTrade) this.telegram.sendToUser(userId, `🌏 <b>Giờ châu Á — ${symbol}</b>\n${reason}`).catch(() => {});
-      return { noTrade: true, reason };
-    }
-    const entry = q.price, sl = +(entry - 0.5 * atrD).toFixed(2), tp = +(entry + 3 * atrD).toFixed(2);
-    const exitTs = Math.floor(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + (now.getUTCHours() >= 7 ? 1 : 0), 7, 0) / 1000);
-    this.invalidateOpen();
-    const created = await this.prisma.aiSetup.create({
-      data: {
-        userId, symbol, direction: 'BUY' as any, entry, sl, tp, rr: 6,
-        status: 'RUNNING' as any, triggeredAt: new Date(), source: 'ASIA',
-        reasoning: `[exit:${exitTs}] Mua giờ châu Á khi xu hướng 20 phiên tăng (đóng ${last.toFixed(2)} > ${ref.toFixed(2)}). Vào theo giá spot lúc 06h VN, SL khẩn cấp 0,5×ATR ngày (${atrD.toFixed(1)}$), ĐÓNG LÚC 14h VN dù lãi hay lỗ — TP chỉ là mức chặn trên, ít khi chạm. Backtest 01/2025–12/2026: 278 lệnh, +0,10R/lệnh, t 2,18, sụt tối đa −12,8R. Chạy demo trước.`,
-      },
-    });
-    this.telegram.notifySetupCreated(userId, created).catch(() => {});
-    return created;
   }
 
   // ---- Nhật ký forward test: mỗi ngày giao dịch lúc ≥ 06:30 UTC (13:30 giờ VN) lưu 1 bản chụp ----

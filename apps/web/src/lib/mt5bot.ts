@@ -37,9 +37,9 @@ export const KIND: Record<BotKind, { name: string; unit: string; fields: Field[]
   DCA: {
     name: 'DCA', unit: 'rổ', fields: DCA_FIELDS,
     modes: [
-      { label: 'Theo xu hướng', hint: 'Vàng tăng so với 20 ngày trước thì mở rổ mua, giảm thì mở rổ bán.' },
-      { label: 'Chỉ mua', hint: 'Backtest 2026 của kiểu này lỗ ở gần như mọi bộ thông số.' },
-      { label: 'Chỉ bán', hint: 'Kiểu này chưa được backtest.' },
+      { label: 'Theo xu hướng', hint: 'Vàng tăng so với 20 ngày trước thì mở rổ mua, giảm thì mở rổ bán. Chấm 14 năm: hoà vốn.' },
+      { label: 'Chỉ mua', hint: 'Chấm 14 năm: hoà vốn, có lúc mất 81% vốn nếu rủi ro 5% mỗi rổ.' },
+      { label: 'Chỉ bán', hint: 'Chấm 14 năm: lỗ nặng nhất trong ba kiểu.' },
     ],
   },
 };

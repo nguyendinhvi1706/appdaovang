@@ -139,7 +139,7 @@ export class MarketService {
    *  chỉ cần email). Free tier giới hạn 800 request/ngày — chỉ dùng hàm này cho việc TẠO setup (ít
    *  lần gọi), việc THEO DÕI setup đã tạo dùng giá spot Swissquote (không giới hạn) — xem ai.service.
    *  Trả null nếu chưa cấu hình hoặc gọi lỗi — nơi gọi sẽ tự rơi về chuỗi fallback Yahoo cũ. */
-  private async twelveDataCandles(symbol: string, interval: '5m' | '15m' | '30m' | '1h' | '4h' | '1d'): Promise<Candle[] | null> {
+  private async twelveDataCandles(symbol: string, interval: '5m' | '15m' | '30m' | '1h' | '4h' | '1d', raw500 = false): Promise<Candle[] | null> {
     const apikey = process.env.TWELVEDATA_API_KEY;
     if (!apikey) return null;
     const clean = symbol.replace('=X', '').toUpperCase();
@@ -165,7 +165,7 @@ export class MarketService {
           open: +v.open, high: +v.high, low: +v.low, close: +v.close,
         }))
         .reverse();
-      const out = this.stripSyntheticCandles(raw);
+      const out = raw500 ? raw : this.stripSyntheticCandles(raw);
       return out.length ? out : null;
     } catch (e: any) {
       console.warn(`[twelvedata] ${pair} ${interval}: ${e.message}`);
@@ -235,6 +235,12 @@ export class MarketService {
       // Không nguồn nào tươi (VD: cuối tuần thị trường đóng cửa) → trả nguồn mới nhất có được
       return best ? { data: best.slice(-500), ticker: bestTicker } : { data: [], ticker: null };
     });
+  }
+
+  /** Nến 5 phút giá giao ngay, KHÔNG lọc nến biên độ lớn: giờ mở phiên Mỹ hay có nến tin rất dài, bỏ đi là
+   *  sai đỉnh/đáy vùng giá. Không có nguồn giao ngay thì trả null (không rơi về giá hợp đồng tương lai). */
+  spotCandles5m(symbol: string): Promise<Candle[] | null> {
+    return this.cached(`spot5m:${symbol}`, 40_000, () => this.twelveDataCandles(symbol, '5m', true));
   }
 
   candles(symbol: string, interval: '5m' | '15m' | '30m' | '1h' | '4h' | '1d' = '1h'): Promise<Candle[]> {

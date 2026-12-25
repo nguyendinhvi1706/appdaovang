@@ -18,7 +18,7 @@ export default function RegisterPage() {
       const res = await api('/auth/register', { method: 'POST', body: JSON.stringify(form) });
       localStorage.setItem('token', res.accessToken);
       localStorage.setItem('user', JSON.stringify(res.user));
-      router.push('/dashboard');
+      router.push('/today');
     } catch (err: any) {
       setError(err.message);
     } finally {

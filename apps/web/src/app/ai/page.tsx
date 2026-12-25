@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import AppShell from '@/components/AppShell';
 import { api } from '@/lib/api';
@@ -176,13 +177,14 @@ function TelegramCard() {
 
       {status.configured && !status.connected && (
         <div className="mt-2">
-          <p className="text-sm text-gray-400 mb-2">Kết nối để nhận báo Telegram mỗi sáng ~6h VN: luật "Mua giờ châu Á theo xu hướng" (1 lệnh/ngày, tự đóng 14h) — cùng các setup SMC/SK/ICT tự quét ~15 phút.</p>
+          <p className="text-sm text-gray-400 mb-2">Kết nối để nhận lệnh hằng ngày của trang <Link href="/today" className="text-accent underline underline-offset-4">Hôm nay</Link>: giá đặt, cắt lỗ, khối lượng, lúc cần huỷ và kết quả.</p>
           <a href={status.linkUrl!} target="_blank" rel="noreferrer" className="btn inline-block">🔗 Kết nối Telegram</a>
         </div>
       )}
       {status.connected && (
         <div className="mt-2">
-          <p className="text-sm text-gray-400 mb-2">Mỗi sáng thứ 2–6 lúc ~6h VN app kiểm tra luật "Mua giờ châu Á": xu hướng 20 phiên tăng thì MUA và tự đóng lúc 14h, không thì báo "hôm nay không vào". Các setup SMC/SK/ICT vẫn tự quét ~15 phút (chưa kiểm chứng có lợi thế).</p>
+          <p className="text-sm text-gray-400 mb-2">Tối các ngày giao dịch, app gửi lệnh của trang <Link href="/today" className="text-accent underline underline-offset-4">Hôm nay</Link>: báo trước 10 phút, giá đặt lệnh, lúc cần huỷ và kết quả.</p>
+          <LabToggle />
           <div className="flex items-center gap-2 flex-wrap">
             <button className="px-3 py-2 rounded-lg border border-border hover:border-accent text-sm" onClick={test} disabled={busy}>Gửi thử</button>
             <button className="px-3 py-2 rounded-lg border border-border hover:border-red-400 text-sm text-gray-400" onClick={disconnect} disabled={busy}>Ngắt kết nối</button>
@@ -213,11 +215,31 @@ function TelegramCard() {
   );
 }
 
+/** SMC/SK/ICT đều lỗ khi chấm 14 năm nên mặc định không tự gửi; ai muốn thử nghiệm thì bật lại */
+function LabToggle() {
+  const [on, setOn] = useState<boolean | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => { api<{ lab: boolean }>('/daily/prefs').then((p) => setOn(p.lab)).catch(() => {}); }, []);
+  if (on === null) return null;
+  const flip = async () => {
+    setOn(!on); setErr('');
+    try { await api('/daily/prefs', { method: 'POST', body: JSON.stringify({ lab: !on }) }); } catch (e: any) { setOn(on); setErr(`Chưa lưu được: ${e.message}`); }
+  };
+  return (
+    <div className="mb-3">
+      <button role="switch" aria-checked={on} onClick={flip} className="w-full min-h-[48px] flex items-center justify-between gap-4 text-left text-sm">
+        <span>Nhận cả tín hiệu thử nghiệm SMC, SK, ICT<span className="block text-xs text-gray-500">Cả ba đều lỗ khi chấm trên 14 năm. {err}</span></span>
+        <span className={`shrink-0 w-11 h-6 rounded-full p-0.5 transition-colors ${on ? 'bg-accent' : 'bg-border'}`}><span className={`block w-5 h-5 rounded-full bg-white transition-transform ${on ? 'translate-x-5' : ''}`} /></span>
+      </button>
+    </div>
+  );
+}
+
 function SetupsTab() {
   const [setups, setSetups] = useState<Setup[]>([]);
   const [symbol, setSymbol] = useState('XAUUSD');
   const [direction, setDirection] = useState<'AUTO' | 'BUY' | 'SELL'>('AUTO');
-  const [method, setMethod] = useState<'SMC' | 'SK' | 'ICT' | 'THESIS' | 'ASIA'>('ASIA');
+  const [method, setMethod] = useState<'SMC' | 'SK' | 'ICT' | 'THESIS'>('SMC');
   const [creating, setCreating] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
@@ -288,19 +310,18 @@ function SetupsTab() {
           <select className="input w-auto" value={symbol} onChange={(e) => setSymbol(e.target.value)}>
             {['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'BTC-USD'].map((s) => <option key={s}>{s}</option>)}
           </select>
-          <select className="input w-auto disabled:opacity-40" disabled={method === 'THESIS' || method === 'ASIA'} value={direction} onChange={(e) => setDirection(e.target.value as any)}
-            title={method === 'ASIA' ? 'Luật này chỉ MUA' : method === 'THESIS' ? 'Chiều lệnh do luận điểm quyết định' : "Auto: theo đúng xu hướng H1 (an toàn nhất). Buộc BUY/SELL: tự chọn hướng, kể cả ngược xu hướng (rủi ro cao hơn)."}>
+          <select className="input w-auto disabled:opacity-40" disabled={method === 'THESIS'} value={direction} onChange={(e) => setDirection(e.target.value as any)}
+            title={method === 'THESIS' ? 'Chiều lệnh do luận điểm quyết định' : "Auto: theo đúng xu hướng H1 (an toàn nhất). Buộc BUY/SELL: tự chọn hướng, kể cả ngược xu hướng (rủi ro cao hơn)."}>
             <option value="AUTO">Auto (theo xu hướng H1)</option>
             <option value="BUY">Buộc BUY</option>
             <option value="SELL">Buộc SELL</option>
           </select>
           <select className="input w-auto" value={method} onChange={(e) => setMethod(e.target.value as any)}
-            title="SMC: Setup A+ (Sweep → CHOCH → Order Block + FVG). SK System: Golden Pocket 0.705-0.786 + xác nhận. ICT: quét thanh khoản + Killzone + Premium/Discount (chỉ ra setup trong giờ London 14-17h và New York 19-22h giờ VN). Cả ba đều CHƯA được kiểm chứng bằng backtest sau khi viết lại.">
-            <option value="ASIA">Mua giờ châu Á theo xu hướng (đã kiểm chứng)</option>
-            <option value="THESIS">Quét + CHoCH (đã ngừng tự động — thua backtest)</option>
+            title="SMC: Setup A+ (Sweep → CHOCH → Order Block + FVG). SK System: Golden Pocket 0.705-0.786 + xác nhận. ICT: quét thanh khoản + Killzone + Premium/Discount (chỉ ra setup trong giờ London 14-17h và New York 19-22h giờ VN). Cả ba đều lỗ khi chấm trên 14 năm dữ liệu.">
             <option value="SMC">SMC — Setup A+</option>
             <option value="SK">SK System — Golden Pocket</option>
             <option value="ICT">ICT — quét thanh khoản</option>
+            <option value="THESIS">Quét + CHoCH theo luận điểm</option>
           </select>
           <button className="btn" onClick={create} disabled={creating}>
             {creating ? '🤖 AI đang phân tích...' : '🎯 Tạo setup mới'}
@@ -326,6 +347,7 @@ function SetupsTab() {
             ✋ Đứng ngoài: {notice}
           </p>
         )}
+        <p className="text-sm text-gray-300 mt-3">Các tín hiệu ở đây để học và thử nghiệm. Chấm trên 14 năm, SMC mất 74R, SK mất 172R, ICT mất 11R. <Link href="/lab" className="text-accent underline underline-offset-4">Xem kiểm định</Link></p>
         <p className="text-xs text-gray-500 mt-2">
           Thuật toán (SMC: Order Block/FVG + thanh khoản, hoặc SK System: Fibonacci Retracement/Extension) chốt Entry/SL/TP theo một quy trình cố định, AI chỉ viết lại lý do bằng lời — không tự đổi số. Hệ thống tự theo dõi giá: khớp entry → đang chạy → chạm TP thắng / chạm SL thua. Không đặt lệnh thật.
         </p>

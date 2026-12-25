@@ -19,7 +19,7 @@ export default function LoginPage() {
       const res = await api('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
       localStorage.setItem('token', res.accessToken);
       localStorage.setItem('user', JSON.stringify(res.user));
-      router.push('/dashboard');
+      router.push('/today');
     } catch (err: any) {
       setError(err.message);
     } finally {

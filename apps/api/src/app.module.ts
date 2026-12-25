@@ -11,6 +11,7 @@ import { WatchlistModule } from './watchlist/watchlist.module';
 import { JournalModule } from './journal/journal.module';
 import { MarketModule } from './market/market.module';
 import { AiModule } from './ai/ai.module';
+import { DailyModule } from './daily/daily.module';
 import { SmcModule } from './smc/smc.module';
 import { BacktestModule } from './backtest/backtest.module';
 import { SharedModule } from './shared/shared.module';
@@ -33,6 +34,7 @@ import { TelegramModule } from './telegram/telegram.module';
     JournalModule,
     MarketModule,
     AiModule,
+    DailyModule,
     SmcModule,
     BacktestModule,
     SharedModule,

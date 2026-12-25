@@ -3,7 +3,7 @@
   "short_name": "DaoVang",
   "description": "Phân tích biến động XAUUSD bằng dữ liệu thật, AI diễn giải.",
   "id": "/",
-  "start_url": "/dashboard",
+  "start_url": "/today",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
@@ -16,6 +16,7 @@
     { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
+    { "name": "Hôm nay", "url": "/today", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
     { "name": "AI Trader", "url": "/ai", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
     { "name": "Biến động", "url": "/volatility", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
   ]
