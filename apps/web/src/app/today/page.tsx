@@ -5,7 +5,7 @@ import AppShell from '@/components/AppShell';
 import LiveRecord from '@/components/LiveRecord';
 import SessionChart from '@/components/SessionChart';
 import { api } from '@/lib/api';
-import { dayName, DayState, hm, left, num, px, rText, rTone, type Today } from '@/lib/daily';
+import { dayName, DayState, headline, hm, left, num, px, rText, rTone, type Today } from '@/lib/daily';
 
 export default function TodayPage() {
   const [d, setD] = useState<Today | null>(null);
@@ -39,22 +39,6 @@ export default function TodayPage() {
       </div>
     </AppShell>
   );
-}
-
-function headline(d: Today, now: number): { title: string; sub: string; tone?: string } {
-  const s = d.state, buy = s.side > 0, only = s.side ? `Hôm nay chỉ ${buy ? 'mua' : 'bán'}` : 'Chưa rõ xu hướng';
-  switch (s.phase) {
-    case 'NGHI': return { title: s.skip === 'Cuối tuần' ? 'Thị trường nghỉ cuối tuần' : `Thị trường nghỉ ${s.skip}`, sub: d.next ? `Phiên tới lúc ${hm(d.next)} ${dayName(d.next).toLowerCase()}, còn ${left(d.next - now)}.` : '' };
-    case 'CHO': return { title: only, sub: `Vùng giá đo từ ${hm(s.rangeStart)}, có lệnh lúc ${hm(s.rangeEnd)}. Còn ${left(s.rangeEnd - now)}.` };
-    case 'VUNG': return { title: only, sub: `Đang đo vùng giá. Có lệnh lúc ${hm(s.rangeEnd)}, còn ${left(s.rangeEnd - now)}.` };
-    case 'CHO_PHA': return { title: `${buy ? 'Mua khi giá vượt' : 'Bán khi giá thủng'} ${px(s.entry!)}`, sub: `Đặt lệnh chờ bây giờ. Giá ${buy ? `thủng ${px(s.lo!)}` : `vượt ${px(s.hi!)}`} trước thì huỷ.` };
-    case 'CHAY': {
-      const r = d.price != null ? (s.side * (d.price - s.entry!)) / s.risk! : null;
-      return { title: r == null ? `Đang ${buy ? 'mua' : 'bán'} từ ${px(s.entry!)}` : `Đang ${buy ? 'mua' : 'bán'}, ${rText(r)}`, sub: `Vào ${px(s.entry!)} lúc ${hm(s.fill!.t)}. Đóng lúc ${hm(s.closeAt)}, còn ${left(s.closeAt - now)}.`, tone: r == null ? '' : rTone(r) };
-    }
-    case 'XONG': return { title: `${rText(s.r!)} phiên này`, sub: `${buy ? 'Mua' : 'Bán'} ${px(s.entry!)}, đóng ${px(s.exit!.price)}${s.exit!.why === 'SL' ? ' vì chạm cắt lỗ' : ' cuối phiên'}.`, tone: rTone(s.r!) };
-    default: return { title: 'Phiên này không vào lệnh', sub: `${s.skip}.` };
-  }
 }
 
 function Screen({ d, now, err, onChange }: { d: Today; now: number; err: string; onChange: (d: Today) => void }) {

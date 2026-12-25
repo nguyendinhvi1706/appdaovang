@@ -7,5 +7,5 @@ import { DailyService } from './daily.service';
 import { PrefsService } from './prefs.service';
 
 @Global()
-@Module({ imports: [MarketModule, TelegramModule, Mt5LiveModule], controllers: [DailyController], providers: [DailyService, PrefsService], exports: [PrefsService] })
+@Module({ imports: [MarketModule, TelegramModule, Mt5LiveModule], controllers: [DailyController], providers: [DailyService, PrefsService], exports: [PrefsService, DailyService] })
 export class DailyModule {}

@@ -26,6 +26,7 @@ export async function api<T = any>(path: string, options: RequestInit = {}): Pro
 export function logout() {
   localStorage.removeItem('token');
   localStorage.removeItem('user');
+  localStorage.removeItem('ai:chat');
   window.location.href = '/login';
 }
 

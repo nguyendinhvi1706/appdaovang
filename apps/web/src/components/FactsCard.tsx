@@ -32,7 +32,7 @@ export default function FactsCard({ f, verified, issues, model }: { f: Facts; ve
         <span className="font-bold">{f.symbol}</span>
         <span className="text-xl font-bold tabular-nums text-white">{fmt(f.price)}</span>
         {f.spreadPips != null && <span className="text-xs text-gray-500">spread {f.spreadPips} pips</span>}
-        <span className={`ml-auto text-xs font-semibold px-2 py-0.5 rounded-full border ${biasCls}`}>{f.bias}</span>
+        <span className={`ml-auto text-xs font-semibold px-2 py-0.5 rounded-full border ${biasCls}`}>{f.bias === 'BUY' ? 'EMA đang tăng' : f.bias === 'SELL' ? 'EMA đang giảm' : 'EMA chưa rõ'}</span>
       </div>
       <p className="text-xs text-gray-400 mt-1">{f.biasReason}</p>
 
@@ -83,9 +83,10 @@ export default function FactsCard({ f, verified, issues, model }: { f: Facts; ve
         <span>p = pips</span>
       </div>
 
-      <button onClick={() => setOpen(!open)} className="text-xs text-accent mt-3">{open ? 'Ẩn kịch bản ▲' : 'Xem kịch bản lệnh (do hệ thống tính) ▼'}</button>
+      <button onClick={() => setOpen(!open)} className="text-xs text-accent mt-3">{open ? 'Ẩn kịch bản ▲' : 'Xem kịch bản lệnh ▼'}</button>
       {open && (
         <div className="mt-2 space-y-2">
+          <p className="text-xs text-amber-300">Tính từ biên độ giá để tham khảo. Chưa có bằng chứng vào theo các mức này thì có lãi.</p>
           {f.scenarios.map((s) => (
             <div key={s.side} className={`rounded-lg border p-2 ${s.side === 'BUY' ? 'border-green-500/30' : 'border-red-500/30'}`}>
               <div className="flex items-center gap-2 text-xs">

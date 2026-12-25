@@ -1,4 +1,5 @@
 import { atr, Candle, ema, rsi } from './indicators';
+import { parseSizing } from './chat-context';
 
 /**
  * Phân tích "chặt chẽ": MỌI con số (mức giá, khoảng cách $ và pips, SL theo ATR, TP, lot) do code
@@ -57,7 +58,7 @@ export type Facts = {
   biasReason: string;
   scenarios: Scenario[];
   account: { balance: number | null; currency: string | null; riskPct: number };
-  lotCalc: { riskPct: number; slPips: number; balance: number; lot: number; lossUsd: number } | null;
+  lotCalc: { riskPct: number; slPips: number; slUsd: number; balance: number; lot: number; lossUsd: number } | null;
   candlesStale: boolean;
 };
 
@@ -249,18 +250,13 @@ export function buildFacts(input: {
 
   // Câu hỏi kiểu "Risk 2% thì lot bao nhiêu với SL 30 pips (số dư 1000$)?" → code tính sẵn
   let lotCalc: Facts['lotCalc'] = null;
-  const q = input.question ?? '';
-  const mRisk = q.match(/(\d+(?:[.,]\d+)?)\s*%/);
-  const mSl = q.match(/(\d+(?:[.,]\d+)?)\s*pips?/i);
-  const mBal = q.match(/(?:số dư|balance|vốn|tài khoản)\D{0,6}(\d[\d.,]*)|(\d[\d.,]*)\s*(?:\$|usd)/i);
-  if (mSl && spec.pipValue) {
-    const num = (s: string) => parseFloat(s.replace(/[.,](?=\d{3}\b)/g, '').replace(',', '.'));
-    const rp = mRisk ? num(mRisk[1]) : riskPct;
-    const slp = num(mSl[1]);
-    const bal = mBal ? num(mBal[1] ?? mBal[2]) : balance;
-    if (bal && slp > 0 && rp > 0) {
-      const lot = Math.floor(((bal * rp) / 100 / (slp * spec.pipValue)) * 100) / 100;
-      lotCalc = { riskPct: rp, slPips: slp, balance: bal, lot, lossUsd: round(lot * slp * spec.pipValue, 2) };
+  const ask_ = parseSizing(input.question ?? '');
+  const slPips = ask_.slPips ?? (ask_.slUsd != null ? ask_.slUsd / spec.pipSize : null);
+  if (slPips && spec.pipValue) {
+    const rp = ask_.riskPct ?? riskPct, bal = ask_.balance ?? balance;
+    if (bal && rp > 0) {
+      const lot = Math.floor(((bal * rp) / 100 / (slPips * spec.pipValue)) * 100 + 1e-9) / 100;
+      lotCalc = { riskPct: rp, slPips: round(slPips, 1), balance: bal, lot, lossUsd: round(lot * slPips * spec.pipValue, 2), slUsd: round(slPips * spec.pipSize, d) };
     }
   }
 
@@ -313,7 +309,7 @@ export function factsToText(f: Facts): string {
   if (f.account.balance == null) L.push('Người dùng CHƯA khai báo số dư tài khoản MT5 → không tính lot cho kịch bản.');
   if (f.lotCalc) {
     const c = f.lotCalc;
-    L.push(`Tính lot theo câu hỏi: số dư ${c.balance}$, risk ${c.riskPct}%, SL ${c.slPips} pips → lot ${c.lot} (mất ${c.lossUsd}$ nếu chạm SL)`);
+    L.push(`Tính lot theo câu hỏi: số dư ${c.balance}$, risk ${c.riskPct}%, SL cách ${c.slUsd}$ = ${c.slPips} pips → ${c.lot >= 0.01 ? `lot ${c.lot} (mất ${c.lossUsd}$ nếu chạm SL)` : 'KHÔNG đủ vốn cho lệnh nhỏ nhất 0.01 lot ở mức rủi ro này'}`);
   }
   if (f.candlesStale) L.push('CẢNH BÁO: dữ liệu nến lệch >1% so với giá spot — các mức kỹ thuật không đáng tin, nói rõ điều này.');
   return L.join('\n');

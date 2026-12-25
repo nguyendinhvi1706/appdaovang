@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { MarketService } from '../market/market.service';
@@ -10,6 +10,9 @@ import { buildThesis, NonRateForce, Thesis, thesisToText } from './thesis';
 import { aggregate, BtResult, evaluateOutcome, runThesisBacktest, runSetupBacktest } from './thesis-backtest';
 import { SeriesPoint } from '../market/macro.service';
 import { PrefsService } from '../daily/prefs.service';
+import { DailyService } from '../daily/daily.service';
+import { Mt5LiveService } from '../mt5-live/mt5-live.service';
+import { accountText, CHAT_PROMPT, checkClaims, checkSide, classify, dropScenarios, EVIDENCE_FULL, EVIDENCE_SHORT, followUps, lotsIn, newsText, numbersIn, todayText, Topic, wantsScenario } from './chat-context';
 import { MacroService } from '../market/macro.service';
 import { detectStructure, detectSwings, Swing } from '../smc/smc.engine';
 // Dùng chung hàm với Backtest — bảo đảm logic chạy thật ĐÚNG BẰNG logic đã được đo lường
@@ -73,25 +76,6 @@ function thesisNumbers(t: Thesis): { prices: number[]; lots: number[] } {
   return { prices, lots: t.plan?.lot != null ? [t.plan.lot] : [] };
 }
 
-/** Prompt cho chế độ "chặt chẽ": AI chỉ diễn giải FACTS do code tính, không tự tính. */
-const STRICT_PROMPT = `Bạn là AI Trader của AppDaoVang, phân tích theo giáo trình "Macro → Forex / XAUUSD" (3 tầng: Bối cảnh → Thiên hướng → Xác nhận; không được đảo thứ tự). Trả lời tiếng Việt, ngắn gọn, dễ đọc trên điện thoại.
-Mỗi câu hỏi kèm khối FACTS và BẢNG CHẤM ĐIỂM do HỆ THỐNG tính từ dữ liệu thật. Quy tắc bắt buộc:
-1. CHỈ dùng con số có trong FACTS/BẢNG CHẤM ĐIỂM, chép nguyên văn. KHÔNG tự tính, KHÔNG bịa mức giá, KHÔNG dùng giá bạn nhớ từ trước.
-2. Khoảng cách ghi đúng đơn vị như dữ liệu ("$" là chênh lệch giá, "pips", "bp" là điểm cơ bản lợi suất).
-   Chiều tác động lên vàng (không được viết ngược): HAWKISH / lợi suất tăng / lợi suất thực tăng / DXY tăng = BẤT LỢI cho vàng (áp lực GIẢM). DOVISH / lợi suất giảm / lợi suất thực giảm / DXY giảm = CÓ LỢI cho vàng (hỗ trợ TĂNG). Dấu +1/−1 của từng yếu tố là theo luận điểm trong bảng, chép đúng như bảng.
-3. Thiên hướng chính = BẢNG CHẤM ĐIỂM (Bài 15), không phải xu hướng EMA. Điểm ≥ +4: mạnh; +1…+3: trung bình (giảm khối lượng); ≤ 0: không có luận điểm → đứng ngoài. "Không có luận điểm" là kết luận hợp lệ.
-4. Nếu có dòng "BẮT BUỘC ĐỨNG NGOÀI" → nói điều đó NGAY ĐẦU câu trả lời, không gợi ý vào lệnh.
-5. Trình bày theo thứ tự (khi câu hỏi là phân tích chung):
-   ### 1. Bối cảnh vĩ mô — surprise dữ liệu, kỳ vọng lãi suất (2Y), lợi suất thực, DXY: xác nhận hay mâu thuẫn nhau?
-   ### 2. Luận điểm & điểm số — nêu yếu tố đồng thuận VÀ yếu tố mâu thuẫn (không lờ đi yếu tố mâu thuẫn).
-   ### 3. Xác nhận bằng giá — cấu trúc H4/D1, BSL/SSL gần nhất, đã có sweep đủ 3 điều kiện + CHoCH/BOS chưa.
-   ### 4. Kế hoạch — vùng quan sát, "điều gì chứng minh luận điểm SAI" (mức vô hiệu), khối lượng nếu có.
-   Câu hỏi cụ thể (tính lot, một mức giá...) thì trả lời thẳng, không cần đủ 4 mục.
-6. Nếu bảng ghi tương quan của một mắt xích đang yếu, phải nhắc người dùng đừng đặt nặng mắt xích đó.
-7. Thông tin không có trong dữ liệu (tin địa chính trị, kỳ vọng FedWatch...) → nói "hệ thống chưa có dữ liệu này", không đoán.
-8. Markdown đơn giản: ###, gạch đầu dòng, **in đậm**, bảng tối đa 4 cột. KHÔNG dùng LaTeX. Tối đa khoảng 280 từ.
-9. Dòng cuối: "⚠️ Phân tích tham khảo, không phải lời khuyên đầu tư."`;
-
 @Injectable()
 export class AiService implements OnModuleInit {
   private readonly logger = new Logger(AiService.name);
@@ -129,6 +113,8 @@ export class AiService implements OnModuleInit {
     private telegram: TelegramService,
     private macro: MacroService,
     private prefs: PrefsService,
+    private daily: DailyService,
+    private live: Mt5LiveService,
   ) {}
 
   onModuleInit() {
@@ -543,59 +529,78 @@ export class AiService implements OnModuleInit {
     return v;
   }
 
-  async chat(userId: string, messages: ChatMessage[]) {
-    const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content ?? '';
-    const symbol = this.detectSymbol(lastUser);
+  /** Hỏi đáp: nhận chủ đề → lấy đúng dữ liệu cần → AI diễn giải → soát lại, sai thì bắt viết lại một lần */
+  async chat(userId: string, input: ChatMessage[]) {
+    // Chỉ nhận hai vai người dùng / trợ lý và cắt độ dài, để nội dung gửi lên không chen được chỉ dẫn hệ thống
+    const messages = (Array.isArray(input) ? input : []).filter((m) => (m?.role === 'user' || m?.role === 'assistant') && typeof m.content === 'string')
+      .map((m) => ({ role: m.role, content: m.content.slice(0, 1500) })).slice(-12);
+    const asked = messages.filter((m) => m.role === 'user').map((m) => m.content);
+    const lastUser = asked[asked.length - 1] ?? '';
+    if (!lastUser.trim()) throw new BadRequestException('Chưa có câu hỏi');
+    const symbol = this.detectSymbol(lastUser), gold = symbol === 'XAUUSD';
+    const topics = classify(lastUser, asked[asked.length - 2]);
+    const has = (...t: Topic[]) => t.some((x) => topics.includes(x));
+    const quiet = <T>(p: Promise<T>, name: string) => p.catch((e) => { this.logger.warn(`${name}: ${e?.message ?? e}`); return null; });
 
-    const [facts, user, thesis] = await Promise.all([
-      this.computeFacts(userId, symbol, lastUser),
-      this.buildUserContext(userId),
-      this.thesis(userId, symbol).catch((e) => { this.logger.warn(`thesis lỗi: ${e?.message ?? e}`); return null; }),
+    const needFacts = has('thitruong', 'lenh', 'lot'), needThesis = has('thitruong');
+    const [facts, thesis, today, account, macro] = await Promise.all([
+      needFacts ? (has('thitruong') ? this.computeFacts(userId, symbol, lastUser) : quiet(this.computeFacts(userId, symbol, lastUser), 'facts')) : null,
+      needThesis ? quiet(this.thesis(userId, symbol), 'thesis') : null,
+      gold ? quiet(this.daily.today(userId), 'daily') : null,
+      has('taikhoan', 'lot') ? quiet(this.accountContext(userId), 'account') : null,
+      has('thitruong', 'lenh') ? quiet(this.macro.snapshot(), 'macro') : null,
     ]);
-    const factsText = factsToText(facts) + (thesis ? `\n\n${thesisToText(thesis)}` : '');
-    const extra = thesis ? thesisNumbers(thesis) : { prices: [], lots: [] };
+    const trim = wantsScenario(lastUser) ? (s: string) => s : dropScenarios;
+    const blocks = [
+      today && todayText(today),
+      has('phuongphap') ? EVIDENCE_FULL : EVIDENCE_SHORT,
+      account, facts && trim(factsToText(facts)), thesis && trim(thesisToText(thesis)),
+      macro && newsText(macro.upcoming ?? []),
+    ].filter(Boolean).join('\n\n');
+    // Giá nào có trong dữ liệu đã đưa thì được nhắc lại; lot thì chỉ nhận đúng các mức lot đã tính
+    const t = thesis ? thesisNumbers(thesis) : { prices: [], lots: [] };
+    const extra = { prices: [...t.prices, ...numbersIn(blocks)], lots: [...t.lots, ...lotsIn(blocks)] };
+    // Chiều được phép hôm nay. Hết phiên, nghỉ hoặc luật bị ngừng = 0, tức là không được khuyên vào lệnh nào
+    const open = !!today && !today.score.stop && ['CHO', 'VUNG', 'CHO_PHA', 'CHAY'].includes(today.state.phase);
+    const side = !today || !has('lenh', 'thitruong') || wantsScenario(lastUser) ? null : open ? today.state.side : 0;
+    const check = (reply: string) => [
+      ...(facts ? validateReply(reply, facts, lastUser, extra) : []),
+      ...checkClaims(reply, `${blocks}\n${lastUser}`), ...checkSide(reply, side),
+    ];
 
-    // Lịch sử: chỉ giữ câu hỏi/đáp gần đây (bỏ con số cũ khỏi trả lời trước để AI không lặp lại giá cũ)
-    const history = messages.slice(-7, -1).map((m) => ({
-      role: m.role,
-      content: m.role === 'assistant' ? m.content.slice(0, 600) : m.content,
-    }));
-    const finalUser = {
-      role: 'user' as const,
-      content: `${factsText}\n\n${user}\n\n---\nCâu hỏi: ${lastUser}`,
-    };
-
-    const call = async (extra: { role: 'user' | 'assistant'; content: string }[] = []) => {
-      try {
-        return await llmChat([{ role: 'system', content: STRICT_PROMPT }, ...history, finalUser, ...extra], { temperature: 0.1 });
-      } catch (e) {
+    // Lịch sử: cắt ngắn câu trả lời cũ để AI không lặp lại giá đã cũ
+    const history = messages.slice(-7, -1).map((m) => ({ role: m.role, content: m.role === 'assistant' ? m.content.slice(0, 500) : m.content }));
+    const final = { role: 'user' as const, content: `DỮ LIỆU DO HỆ THỐNG CUNG CẤP (lúc ${new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })} giờ Việt Nam)\n\n${blocks}\n\n---\nCâu hỏi: ${lastUser}` };
+    const call = async (more: LlmMessage[] = []) => {
+      try { return await llmChat([{ role: 'system', content: CHAT_PROMPT }, ...history, final, ...more], { temperature: 0.2 }); } catch (e) {
         const msg = e instanceof LlmError ? e.message : String(e);
         this.logger.error(`AI chat lỗi: ${msg}`);
         throw new ServiceUnavailableException(`Không gọi được AI: ${msg}`);
       }
     };
-
-    // Vòng 1: viết; nếu bộ soát bắt lỗi → vòng 2: yêu cầu sửa đúng các lỗi đó
-    let r = await call();
-    let issues = validateReply(r.content, facts, lastUser, extra);
-    let attempts = 1;
+    let r = await call(), issues = check(r.content), attempts = 1;
     if (issues.length) {
       attempts = 2;
       const r2 = await call([
         { role: 'assistant', content: r.content },
-        {
-          role: 'user',
-          content:
-            `Bộ kiểm tra số liệu phát hiện lỗi trong câu trả lời trên:\n- ${issues.join('\n- ')}\n\n` +
-            `Viết lại TOÀN BỘ câu trả lời, chỉ dùng đúng con số có trong FACTS (chép nguyên văn, kể cả số pips). Không tự tính thêm, không dùng LaTeX.`,
-        },
-      ]);
-      const issues2 = validateReply(r2.content, facts, lastUser, extra);
-      if (issues2.length <= issues.length) { r = r2; issues = issues2; }
+        { role: 'user', content: `Bộ kiểm tra phát hiện lỗi trong câu trả lời trên:\n- ${issues.slice(0, 8).join('\n- ')}\n\nViết lại toàn bộ câu trả lời. Chỉ dùng số có trong dữ liệu, chép đúng cả dấu. Số nào không có thì bỏ. Không nhắc tới việc kiểm tra này.` },
+      ]).catch(() => null);
+      if (r2) { const again = check(r2.content); if (again.length <= issues.length) { r = r2; issues = again; } }
     }
-    if (issues.length) this.logger.warn(`AI trả lời còn ${issues.length} số không khớp: ${issues.join(' | ')}`);
+    // Vẫn khuyên ngược luật sau khi đã bắt viết lại: chặn ngay ở đầu câu trả lời, không chỉ để cảnh báo nhỏ bên dưới
+    if (checkSide(r.content, side).length) r = { ...r, content: `**${side ? `Lệnh hôm nay chỉ ${side > 0 ? 'mua' : 'bán'}` : 'Hôm nay app không có lệnh nào'}.** Đoạn AI viết bên dưới nói ngược với luật, đừng làm theo.\n\n${r.content}` };
+    if (issues.length) this.logger.warn(`AI còn ${issues.length} chỗ lệch: ${issues.join(' | ')}`);
+    return {
+      reply: r.content, symbol, topics, facts: has('thitruong', 'lenh') ? facts : null, thesis, model: r.model, verified: issues.length === 0, issues, attempts,
+      next: gold ? followUps(topics, today?.state.phase ?? null) : [],
+    };
+  }
 
-    return { reply: r.content, symbol, facts, thesis, model: r.model, verified: issues.length === 0, issues, attempts };
+  /** Ưu tiên số liệu trực tiếp từ MT5, chưa nối thì dùng tài khoản và nhật ký nhập tay */
+  private async accountContext(userId: string): Promise<string> {
+    const { accounts } = await this.live.overview(userId);
+    const h = accounts[0] ? await this.live.history(userId, accounts[0].login).catch(() => null) : null;
+    return accountText(accounts, h) ?? `CHƯA NỐI MT5. ${(await this.buildUserContext(userId)).replace(/^THÔNG TIN NGƯỜI DÙNG:\n/, 'Số liệu nhập tay: ')}\nMuốn AI xem được lệnh thật thì nối ở trang Tài khoản.`;
   }
 
   // ================= GĐ5: AI phân tích nhật ký =================

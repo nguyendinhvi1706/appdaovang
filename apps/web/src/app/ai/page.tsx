@@ -1,28 +1,16 @@
 'use client';
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import AppShell from '@/components/AppShell';
 import { api } from '@/lib/api';
-import Markdown from '@/components/Markdown';
-import FactsCard, { Facts } from '@/components/FactsCard';
-import ThesisCard, { Thesis } from '@/components/ThesisCard';
+import ChatTab from '@/components/ChatTab';
 
-type Msg = { role: 'user' | 'assistant'; content: string; facts?: Facts; thesis?: Thesis | null; verified?: boolean; issues?: string[]; model?: string; error?: boolean };
-type ChatRes = { reply: string; symbol: string; facts?: Facts; thesis?: Thesis | null; verified?: boolean; issues?: string[]; model?: string };
 type Setup = {
   id: string; symbol: string; direction: 'BUY' | 'SELL';
   entry: number; sl: number; tp: number; rr: number;
   reasoning: string; source: string; status: 'PENDING' | 'RUNNING' | 'WIN' | 'LOSS' | 'CANCELLED';
   createdAt: string; triggeredAt?: string; closedAt?: string;
 };
-
-const suggestions = [
-  'Phân tích XAUUSD',
-  'Xu hướng vàng hôm nay?',
-  'Có vùng Supply/Demand nào trên XAUUSD không?',
-  'Nên đặt SL TP ở đâu nếu buy XAUUSD?',
-  'Risk 2% thì lot bao nhiêu với SL 30 pips?',
-];
 
 const statusMeta: Record<Setup['status'], [string, string]> = {
   PENDING: ['⏳ Chờ khớp entry', 'text-yellow-400 border-yellow-400/40'],
@@ -31,84 +19,6 @@ const statusMeta: Record<Setup['status'], [string, string]> = {
   LOSS: ['❌ Thua (chạm SL)', 'text-red-400 border-red-400/40'],
   CANCELLED: ['🚫 Đã hủy', 'text-gray-500 border-border'],
 };
-
-function ChatTab() {
-  const [messages, setMessages] = useState<Msg[]>([]);
-  const [input, setInput] = useState('');
-  const [loading, setLoading] = useState(false);
-  const bottomRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, loading]);
-
-  async function send(text: string) {
-    const content = text.trim();
-    if (!content || loading) return;
-    const next: Msg[] = [...messages, { role: 'user', content }];
-    setMessages(next);
-    setInput('');
-    setLoading(true);
-    try {
-      const res = await api<ChatRes>('/ai/chat', {
-        method: 'POST',
-        // chỉ gửi role + content (không gửi lại khối số liệu cũ)
-        body: JSON.stringify({ messages: next.filter((m) => !m.error).map(({ role, content }) => ({ role, content })) }),
-      });
-      setMessages([...next, { role: 'assistant', content: res.reply, facts: res.facts, thesis: res.thesis, verified: res.verified, issues: res.issues, model: res.model }]);
-    } catch (err: any) {
-      setMessages([...next, { role: 'assistant', content: `❌ ${err.message}`, error: true }]);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  return (
-    <div className="flex flex-col flex-1 min-h-0">
-      <div className="flex-1 overflow-y-auto space-y-3 pr-2">
-        {messages.length === 0 && (
-          <div className="card text-center py-8">
-            <p className="text-gray-400 mb-4">Hỏi mình về thị trường, ví dụ:</p>
-            <div className="flex flex-wrap gap-2 justify-center">
-              {suggestions.map((s) => (
-                <button key={s} onClick={() => send(s)}
-                  className="px-3 py-1.5 rounded-full border border-border text-sm hover:border-accent hover:text-accent transition">
-                  {s}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-        {messages.map((m, i) => (
-          <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-            {m.role === 'user' ? (
-              <div className="max-w-[85%] rounded-2xl px-4 py-2.5 whitespace-pre-wrap text-sm bg-accent text-black">{m.content}</div>
-            ) : (
-              <div className="w-full md:max-w-[85%] rounded-2xl px-3 py-3 md:px-4 bg-panel border border-border space-y-3">
-                {m.thesis && <ThesisCard t={m.thesis} compact />}
-                {m.facts && <FactsCard f={m.facts} verified={m.verified} issues={m.issues} model={m.model} />}
-                {m.error ? <p className="text-sm text-red-400 whitespace-pre-wrap">{m.content}</p> : <Markdown text={m.content} />}
-              </div>
-            )}
-          </div>
-        ))}
-        {loading && (
-          <div className="flex justify-start">
-            <div className="bg-panel border border-border rounded-2xl px-4 py-3 text-sm text-gray-400">
-              Đang tính số liệu và đối chiếu câu trả lời...
-            </div>
-          </div>
-        )}
-        <div ref={bottomRef} />
-      </div>
-      <form onSubmit={(e) => { e.preventDefault(); send(input); }} className="flex gap-2 mt-3">
-        <input className="input" placeholder="Hỏi AI Trader... (VD: Phân tích XAUUSD)"
-          value={input} onChange={(e) => setInput(e.target.value)} disabled={loading} />
-        <button className="btn shrink-0" disabled={loading || !input.trim()}>Gửi</button>
-      </form>
-    </div>
-  );
-}
 
 type TelegramStatus = {
   connected: boolean; configured: boolean; hasToken: boolean; botUsername: string | null; linkUrl: string | null;
@@ -418,22 +328,15 @@ export default function AiPage() {
   return (
     <AppShell>
       <div className="flex flex-col h-[calc(100dvh-10rem)] md:h-[calc(100vh-3rem)]">
-        <div className="flex items-center gap-4 mb-2 flex-wrap">
-          <h1 className="text-2xl font-bold">🤖 AI Trader</h1>
-          <div className="flex rounded-lg border border-border overflow-hidden">
-            <button onClick={() => setTab('chat')}
-              className={`px-4 py-1.5 text-sm ${tab === 'chat' ? 'bg-accent text-black font-semibold' : 'hover:bg-panel'}`}>
-              💬 Chat
-            </button>
-            <button onClick={() => setTab('setups')}
-              className={`px-4 py-1.5 text-sm ${tab === 'setups' ? 'bg-accent text-black font-semibold' : 'hover:bg-panel'}`}>
-              🎯 Setup lệnh
-            </button>
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h1 className="text-2xl font-bold">AI Trader</h1>
+          <div className="flex overflow-hidden rounded-lg border border-border">
+            {([['chat', 'Hỏi đáp'], ['setups', 'Setup lệnh']] as const).map(([k, label]) => (
+              <button key={k} onClick={() => setTab(k)} aria-pressed={tab === k}
+                className={`min-h-[2.5rem] px-4 text-sm ${tab === k ? 'bg-accent font-semibold text-black' : 'hover:bg-panel'}`}>{label}</button>
+            ))}
           </div>
         </div>
-        <p className="text-sm text-gray-400 mb-4">
-          Phân tích thị trường bằng dữ liệu thật — AI không tự đặt lệnh.
-        </p>
         {tab === 'chat' ? <ChatTab /> : <SetupsTab />}
       </div>
     </AppShell>
