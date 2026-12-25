@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Controller, Get, Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ServeStaticModule } from '@nestjs/serve-static';
 import { join } from 'path';
@@ -18,7 +18,17 @@ import { SharedModule } from './shared/shared.module';
 import { MarketplaceModule } from './marketplace/marketplace.module';
 import { TelegramModule } from './telegram/telegram.module';
 
+/** Máy chủ còn sống không và đang chạy bản code nào. Không chạm database để không đánh thức Neon. */
+@Controller('health')
+class HealthController {
+  @Get()
+  health() {
+    return { ok: true, version: (process.env.RENDER_GIT_COMMIT ?? 'local').slice(0, 7), upMinutes: Math.round(process.uptime() / 60) };
+  }
+}
+
 @Module({
+  controllers: [HealthController],
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     ServeStaticModule.forRoot({
