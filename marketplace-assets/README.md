@@ -158,3 +158,10 @@ Bot DCA vàng có giới hạn lỗ, điều khiển từ màn hình Bot. **Ch�
 - Mở rổ theo xu hướng 20 ngày; giá đi ngược một khoảng (theo biên độ nến 1 giờ) thì vào thêm; chốt cả rổ khi vượt giá trung bình.
 - SL chung của cả rổ đặt sẵn trên sàn. Lot tự tính để lỗ một rổ không vượt mức đã đặt.
 - Nhớ rổ đang mở khi MT5 khởi động lại.
+
+## AppDaoVang_PhienMy.mq5
+Bot đánh đúng luật ở trang Hôm nay: phá vùng 09:30–10:30 New York theo xu hướng 100 phiên, tối đa 1 lệnh mỗi ngày, đóng lúc 16:00. **Chỉ chạy tài khoản demo và Strategy Tester.** Không cần key, không kết nối app.
+- Tự nhận giờ của sàn (New York+7, GMT+0, GMT+2, GMT+3, giờ châu Âu) bằng cách tìm giờ nghỉ của vàng trong lịch sử giá.
+- Các con số của luật không nằm trong Inputs, để không tối ưu cho đẹp trên quá khứ.
+- Backtest: khung M5, "Every tick based on real ticks", vốn 100.000 USD. Kết quả từng năm in ở tab Journal, từng lệnh ghi vào `Common/Files/PhienMy_ketqua.csv`.
+- Đã chạy bằng MT5 giả lập (`research/mt5-gia-lap`) trên dữ liệu 2012–2026: 1.741/1.741 lệnh trùng với kiểm định. Chưa biên dịch bằng MetaEditor thật.

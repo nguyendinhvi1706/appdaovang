@@ -18,6 +18,12 @@ Hai nguồn lệch nhau khoảng 0,1$ mỗi nến ở đoạn trùng.
 | `export.py` | Xuất `evidence.json` |
 | `cmp.ts`, `svc.ts` | So luật trong app với nghiên cứu (736/736 lệnh trùng), chạy thử dịch vụ từng phút |
 
+## Chạy thử EA không cần MT5
+
+`mt5-gia-lap/` đổi file `.mq5` sang C++ rồi cho chạy trên dữ liệu 14 năm, với nhiều đồng hồ sàn và tình huống xấu (mất mạng, khởi động lại, sàn từ chối lệnh). `run.cpp` đọc `bars.bin`: mỗi nến 6 số thực (giây UTC, mở, cao, thấp, đóng, độ dài nến).
+
+Lỗi đã bắt được nhờ cách này: sau phiên đóng sớm, lệnh cũ đóng lúc mở cửa lại bị tính nhầm là lệnh của ngày mới, nên bot bỏ mất ngày hôm sau.
+
 ## Lỗi từng làm kết quả đẹp giả, đừng lặp lại
 
 1. Nến phá cả hai cạnh vùng phải tính là lệnh thua. Bỏ qua ngày đó làm t nhảy từ khoảng 1 lên 4 đến 5.

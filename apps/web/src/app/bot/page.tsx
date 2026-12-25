@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import AppShell from '@/components/AppShell';
 import BotChart from '@/components/BotChart';
 import InstallGuide from '@/components/InstallGuide';
+import SessionBotCard from '@/components/SessionBotCard';
 import { CopyBox } from '@/components/Mt5Setup';
 import { api } from '@/lib/api';
 import { breakEven, KIND, sampleBot, type Bot, type BotConfig, type BotEvent } from '@/lib/mt5bot';
@@ -58,7 +59,7 @@ export default function BotPage() {
         )}
         {err && !demo && <div className="card text-sm text-red-400">Chưa tải được số liệu mới: {err}. App sẽ tự thử lại.</div>}
         {!bots && !err && !demo && <div className="card text-gray-400">Đang tải...</div>}
-        {bots && !bot && <Setup onSample={() => setDemo(true)} />}
+        {bots && !bot && <><SessionBotCard /><Setup onSample={() => setDemo(true)} /></>}
 
         {!demo && bots && bots.length > 1 && (
           <div className="flex gap-2 overflow-x-auto">
@@ -85,6 +86,7 @@ export default function BotPage() {
             </div>
           </div>
         )}
+        {bot && !demo && <SessionBotCard />}
       </div>
     </AppShell>
   );
@@ -290,7 +292,7 @@ function Setup({ onSample }: { onSample: () => void }) {
   return (
     <div className="grid gap-4 lg:grid-cols-2 items-start">
       <section className="card">
-        <h2 className="font-semibold text-lg">Nối bot trong MT5</h2>
+        <h2 className="font-semibold text-lg">Nối bot DCA hoặc Lướt nhanh</h2>
         <p className="text-sm text-gray-400 mt-1 mb-5">Bot chỉ chạy tài khoản demo. <button className="text-accent underline" onClick={onSample}>Xem thử với số liệu mẫu</button></p>
         <ol className="list-decimal pl-5 space-y-4 text-sm">
           <li>Lấy key ở <Link href="/accounts" className="text-accent underline">trang Tài khoản</Link>. Đã có key rồi thì dùng chung.</li>
