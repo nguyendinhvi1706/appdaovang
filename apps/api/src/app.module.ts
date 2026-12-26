@@ -9,6 +9,7 @@ import { Mt5BotModule } from './mt5-bot/mt5-bot.module';
 import { WatchlistModule } from './watchlist/watchlist.module';
 import { JournalModule } from './journal/journal.module';
 import { MarketModule } from './market/market.module';
+import { MarketService } from './market/market.service';
 import { AiModule } from './ai/ai.module';
 import { DailyModule } from './daily/daily.module';
 import { SmcModule } from './smc/smc.module';
@@ -20,9 +21,11 @@ import { TelegramModule } from './telegram/telegram.module';
 /** Máy chủ còn sống không và đang chạy bản code nào. Không chạm database để không đánh thức Neon. */
 @Controller('health')
 class HealthController {
+  constructor(private market: MarketService) {}
+
   @Get()
   health() {
-    return { ok: true, version: (process.env.RENDER_GIT_COMMIT ?? 'local').slice(0, 7), upMinutes: Math.round(process.uptime() / 60) };
+    return { ok: true, version: (process.env.RENDER_GIT_COMMIT ?? 'local').slice(0, 7), upMinutes: Math.round(process.uptime() / 60), news: this.market.newsStatus() };
   }
 }
 

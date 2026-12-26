@@ -1,5 +1,5 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
-import { XMLParser } from 'fast-xml-parser';
+import { Injectable, OnApplicationBootstrap, ServiceUnavailableException } from '@nestjs/common';
+import { NewsReader } from './news';
 import { computeVolatility } from './volatility';
 import { pipSpec } from '../ai/analysis';
 
@@ -25,7 +25,7 @@ function aggregate(candles: Candle[], seconds: number): Candle[] {
 
 
 @Injectable()
-export class MarketService {
+export class MarketService implements OnApplicationBootstrap {
   private cache = new Map<string, CacheEntry>();
 
   private async cached<T>(key: string, ttlMs: number, fn: () => Promise<T>): Promise<T> {
@@ -339,23 +339,21 @@ export class MarketService {
     return this.quote('XAUUSD');
   }
 
-  /** Tin tức Forex từ RSS FXStreet */
+  private reader = new NewsReader();
+
+  /** Tin vàng và forex, gộp từ nhiều nguồn RSS (xem news.ts) */
   news() {
-    return this.cached('news', 5 * 60_000, async () => {
-      const res = await fetch('https://www.fxstreet.com/rss/news', {
-        headers: { 'User-Agent': 'Mozilla/5.0' },
-      });
-      if (!res.ok) throw new Error(`RSS ${res.status}`);
-      const xml = await res.text();
-      const parsed = new XMLParser().parse(xml);
-      const items = parsed?.rss?.channel?.item ?? [];
-      return (Array.isArray(items) ? items : [items]).slice(0, 30).map((i: any) => ({
-        title: i.title,
-        link: i.link,
-        pubDate: i.pubDate,
-        description: typeof i.description === 'string' ? i.description.slice(0, 300) : '',
-      }));
-    });
+    return this.cached('news', 5 * 60_000, () => this.reader.read());
+  }
+
+  /** Nguồn tin nào đang đọc được, để kiểm tra từ xa qua /api/health */
+  newsStatus() {
+    return this.reader.status;
+  }
+
+  /** Đọc tin sẵn sau khi khởi động, để lần mở trang đầu không phải chờ */
+  onApplicationBootstrap() {
+    setTimeout(() => this.news().catch(() => {}), 10_000).unref();
   }
 
   /** Bảng biến động (xem volatility.ts) — cache 2 phút, dùng chung nến đã cache. */
