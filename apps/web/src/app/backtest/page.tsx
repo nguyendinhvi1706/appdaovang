@@ -4,6 +4,7 @@ import { createChart, ColorType, IChartApi, UTCTimestamp } from 'lightweight-cha
 import AppShell from '@/components/AppShell';
 import { api } from '@/lib/api';
 import { num, rText, rTone } from '@/lib/daily';
+import { fullDate, tfName } from '@/lib/market';
 
 type Trade = {
   direction: 'BUY' | 'SELL'; entryTime: number; entryPrice: number;
@@ -25,7 +26,9 @@ type Result = {
   /** stats đã trừ phí, gross là cùng những lệnh đó khi chưa trừ */
   stats: Stats; gross: Stats;
   costs: { spread: number; slip: number };
-  periodDays: number;
+  periodDays: number; periodFrom: number; periodTo: number; candleCount: number;
+  /** Máy chủ bản cũ chưa gửi trường này. trades chỉ gồm những lệnh gần nhất, stats tính trên toàn bộ. */
+  source?: 'kho' | 'nguon';
   split: { firstHalf: HalfStat; secondHalf: HalfStat };
 };
 /** Lượt chạy nằm trên máy chủ. TAI: đang tải nến, CHO: chờ lượt khác, TINH: đang tính */
@@ -70,13 +73,16 @@ const ABOUT: Record<string, string> = {
 
 type HalfStat = { trades: number; winRate: number; expectancyR: number; profitFactor: number | null };
 
-function Progress({ job, onStop }: { job: Job | null; onStop: () => void }) {
+/** Toàn bộ nến trong kho. Lớn hơn mức này vẫn chỉ có chừng ấy nến. */
+const ALL = 500000;
+
+function Progress({ job, gold, note, onStop }: { job: Job | null; gold: boolean; note: string; onStop: () => void }) {
   const box = useRef<HTMLDivElement>(null), p = job?.progress ?? 0;
   // Trên điện thoại khung này nằm dưới mép màn hình, đưa nó lên để thấy app đang chạy
   useEffect(() => { box.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, []);
   const text = job?.state === 'CHO' ? 'Đang chờ một lượt tính khác xong.'
-    : job?.state === 'TINH' ? 'Đang tính. Rời trang hay khoá máy thì máy chủ vẫn tính tiếp.'
-    : 'Đang tải nến. Lần đầu mất khoảng 8 giây cho mỗi 5.000 nến.';
+    : job?.state === 'TINH' ? `Đang tính${note}. Rời trang hay khoá máy thì máy chủ vẫn tính tiếp.`
+    : gold ? 'Đang đọc nến.' : 'Đang tải nến. Lần đầu mất khoảng 8 giây cho mỗi 5.000 nến.';
   return (
     <div ref={box} className="card mb-4">
       <div className="flex items-center justify-between gap-3">
@@ -258,7 +264,7 @@ export default function BacktestPage() {
       {
         time: t.exitTime as UTCTimestamp,
         position: 'inBar' as const,
-        color: t.pnl > 0 ? '#22c55e' : '#ef4444',
+        color: t.r > 0 ? '#22c55e' : '#ef4444',
         shape: 'circle' as const,
         text: rText(t.r, 1),
       },
@@ -266,7 +272,8 @@ export default function BacktestPage() {
     candleSeries.setMarkers(markers);
     priceChart.timeScale().fitContent();
 
-    const eqChart = createChart(equityRef.current, { ...opts, height: 200 });
+    // Đường vốn có thể tới 1.500 điểm, phải cho phép bóp rất hẹp thì điện thoại mới thấy đủ từ đầu tới cuối
+    const eqChart = createChart(equityRef.current, { ...opts, timeScale: { ...opts.timeScale, minBarSpacing: 0.05 }, height: 200 });
     const eqSeries = eqChart.addAreaSeries({
       lineColor: '#d4a017', topColor: 'rgba(212,160,23,0.3)', bottomColor: 'rgba(212,160,23,0.02)',
     });
@@ -277,7 +284,7 @@ export default function BacktestPage() {
     return () => { chartsRef.current.forEach((c) => c.remove()); chartsRef.current = []; };
   }, [result]);
 
-  const s = result?.stats, about = ABOUT[form.strategy];
+  const s = result?.stats, about = ABOUT[form.strategy], hidden = s ? s.totalTrades - result!.trades.length : 0;
   const statCards = s ? [
     ['Lợi nhuận ròng', `${s.netProfit >= 0 ? '+' : ''}${s.netProfit}$`, s.netProfit >= 0],
     ['Win Rate', `${s.winRate}% (${s.wins}W/${s.losses}L)`, s.winRate >= 50],
@@ -293,7 +300,7 @@ export default function BacktestPage() {
 
       <div className="card grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-3 mb-4 text-sm">
         <label>Symbol
-          <select className="input mt-1" value={form.symbol} onChange={(e) => set('symbol', e.target.value)}>
+          <select className="input mt-1" value={form.symbol} onChange={(e) => setForm((f) => ({ ...f, symbol: e.target.value, maxBars: e.target.value === 'XAUUSD' ? f.maxBars : Math.min(f.maxBars, 50000) }))}>
             {['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'BTC-USD'].map((x) => <option key={x}>{x}</option>)}
           </select>
         </label>
@@ -344,13 +351,14 @@ export default function BacktestPage() {
         <label>RR (TP)<input className="input mt-1" type="number" step="0.5" value={form.rr} onChange={(e) => set('rr', +e.target.value)} /></label>
         <label>Risk %<input className="input mt-1" type="number" step="0.5" value={form.riskPercent} onChange={(e) => set('riskPercent', +e.target.value)} /></label>
         <label>Vốn ban đầu<input className="input mt-1" type="number" value={form.initialBalance} onChange={(e) => set('initialBalance', +e.target.value)} /></label>
-        <label className="col-span-2 md:col-span-1" title="Số nến lịch sử nạp về. Càng nhiều → càng nhiều lệnh → kết luận càng đáng tin. Lần chạy đầu ở mức sâu có thể mất 10-30 giây.">
+        <label className="col-span-2 md:col-span-1" title="Càng nhiều nến thì càng nhiều lệnh, kết luận càng đáng tin.">
           Độ sâu dữ liệu
           <select className="input mt-1" value={form.maxBars} onChange={(e) => set('maxBars', +e.target.value)}>
             <option value={500}>500 nến (nhanh, KHÔNG đủ kết luận)</option>
             <option value={5000}>5.000 nến</option>
-            <option value={20000}>20.000 nến (khuyên dùng, ~30 giây lần đầu)</option>
-            <option value={50000}>50.000 nến (~80 giây lần đầu)</option>
+            <option value={20000}>20.000 nến (khuyên dùng)</option>
+            <option value={50000}>50.000 nến</option>
+            {form.symbol === 'XAUUSD' && <option value={ALL}>{form.interval === '5m' ? 'Toàn bộ kho, từ 10/2020' : 'Toàn bộ kho, từ 05/2012'}</option>}
           </select>
         </label>
         <div className="col-span-full flex flex-wrap gap-2">
@@ -364,10 +372,12 @@ export default function BacktestPage() {
       </div>
 
       {error && <p role="alert" className="text-red-400 mb-4">{error}</p>}
-      {loading && <Progress job={job} onStop={stop} />}
+      {loading && <Progress job={job} gold={form.symbol === 'XAUUSD'} onStop={stop}
+        note={form.maxBars < ALL ? '' : form.strategy === 'live_smc' ? ' trên toàn bộ kho nến, mất khoảng 10 phút' : ' trên toàn bộ kho nến'} />}
 
       {s && (
         <>
+          {result.candleCount > 0 && <p className="mb-3 text-sm text-gray-400">{num(result.candleCount)} nến {tfName(result.config.interval ?? form.interval)}, từ {fullDate(result.periodFrom)} đến {fullDate(result.periodTo)}{result.source === 'kho' ? ', đọc từ kho' : ''}.</p>}
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-4">
             {statCards.map(([label, value, good]) => (
               <div key={label as string} className="card">
@@ -441,6 +451,7 @@ export default function BacktestPage() {
           <div className="text-sm text-gray-400 mb-1">Đường vốn (Equity)</div>
           <div className="card p-0 overflow-hidden mb-4"><div ref={equityRef} /></div>
 
+          {hidden > 0 && <p className="mb-2 text-sm text-gray-400">{num(result!.trades.length)} lệnh gần nhất trong {num(s.totalTrades)} lệnh.</p>}
           <div className="card p-0 overflow-x-auto">
             <table className="w-full whitespace-nowrap text-sm">
               <thead>
@@ -453,13 +464,13 @@ export default function BacktestPage() {
               <tbody>
                 {result!.trades.map((t, i) => (
                   <tr key={i} className="border-b border-border last:border-0">
-                    <td className="p-2 text-gray-500">{i + 1}</td>
+                    <td className="p-2 text-gray-500">{hidden + i + 1}</td>
                     <td className={`p-2 font-semibold ${t.direction === 'BUY' ? 'text-green-400' : 'text-red-400'}`}>{t.direction}</td>
                     <td className="p-2 text-gray-400">{new Date(t.entryTime * 1000).toLocaleString('vi-VN')}</td>
                     <td className="p-2">{t.entryPrice}</td>
                     <td className="p-2">{t.exitPrice}</td>
                     <td className={`p-2 ${t.r >= 0 ? 'text-green-400' : 'text-red-400'}`}>{t.r >= 0 ? '+' : ''}{t.r.toFixed(2)}</td>
-                    <td className={`p-2 ${t.pnl >= 0 ? 'text-green-400' : 'text-red-400'}`}>{t.pnl >= 0 ? '+' : ''}{t.pnl}$</td>
+                    <td className={`p-2 ${t.r >= 0 ? 'text-green-400' : 'text-red-400'}`}>{t.r >= 0 ? '+' : '-'}{Math.abs(t.pnl)}$</td>
                     <td className="p-2 text-gray-400">{t.reason}</td>
                   </tr>
                 ))}

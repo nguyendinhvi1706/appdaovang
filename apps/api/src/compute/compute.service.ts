@@ -7,6 +7,8 @@ const FILE = join(__dirname, `worker${extname(__filename)}`);
 const LIMIT_MS = 15 * 60_000, MAX_WAITING = 6;
 /** Máy chủ Render miễn phí có 512 MB và app đã dùng khoảng 150 MB. Tính quá tay thì chỉ luồng này chết, app vẫn sống. */
 const MEMORY_MB = 200;
+/** Vùng nhớ cho số liệu mới tạo. Để mặc định thì tốn thêm khoảng 30 MB, còn dưới 24 MB thì các chiến lược Setup chạy chậm gấp đôi. */
+const YOUNG_MB = 24;
 
 export type RunOptions = { onStart?: () => void; onProgress?: (part: number) => void; signal?: AbortSignal; limitMs?: number };
 export class Stopped extends Error {}
@@ -45,8 +47,9 @@ export class ComputeService implements OnModuleDestroy {
     const task = this.queue.shift();
     if (!task) return;
     const { kind, input } = task, limit = task.limitMs ?? LIMIT_MS, from = Date.now();
-    const buffers = Object.values(input).filter((x): x is Float64Array => x instanceof Float64Array).map((x) => x.buffer as ArrayBuffer);
-    const worker = new Worker(FILE, { workerData: { kind, input }, transferList: buffers, resourceLimits: { maxOldGenerationSizeMb: MEMORY_MB }, env: {} });
+    // Chuyển hẳn mảng lớn sang luồng kia thay vì chép thêm một bản
+    const buffers = Object.values(input).filter((x): x is Float64Array | Uint8Array => x instanceof Float64Array || (x instanceof Uint8Array && x.byteLength === x.buffer.byteLength)).map((x) => x.buffer as ArrayBuffer);
+    const worker = new Worker(FILE, { workerData: { kind, input }, transferList: buffers, resourceLimits: { maxOldGenerationSizeMb: MEMORY_MB, maxYoungGenerationSizeMb: YOUNG_MB }, env: {} });
     let ended = false;
     const end = (act: () => void) => {
       if (ended) return;

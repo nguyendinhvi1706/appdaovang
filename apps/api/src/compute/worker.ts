@@ -9,4 +9,4 @@ const tick = (done: number, total: number) => {
   last = now;
   parentPort!.postMessage({ progress: done / total });
 };
-parentPort!.postMessage({ result: JOBS[kind](input, tick) });
+Promise.resolve((JOBS[kind] as (i: any, t: typeof tick) => unknown)(input, tick)).then((result) => parentPort!.postMessage({ result }), (e) => { throw e; });

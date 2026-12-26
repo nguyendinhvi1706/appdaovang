@@ -253,3 +253,35 @@ model StoredFile {
 
   @@index([userId])
 }
+
+/// Kho nến giá vàng. Mỗi dòng là một khối khoảng 2.800 nến liền nhau, cách xếp nằm ở apps/api/src/data/block.ts.
+/// Xoá sạch bảng này không ảnh hưởng gì tới phần còn lại của app, máy chủ sẽ tự nạp lại.
+model CandleBlock {
+  symbol    String
+  tf        String   // 5m, 15m, 1h, 4h, 1d
+  start     Int      // đầu khối, giây UTC
+  n         Int      // số nến trong khối
+  first     Int      // giờ mở của nến đầu và nến cuối
+  last      Int
+  data      Bytes
+  updatedAt DateTime @updatedAt
+
+  @@id([symbol, tf, start])
+}
+
+/// Sổ sự cố dữ liệu: nến thiếu, nến sai, nguồn giá trễ hoặc chết. Mỗi sự cố một dòng, lặp lại thì tăng count, hết thì ghi resolvedAt.
+model HealthEvent {
+  id         String    @id @default(cuid())
+  key        String    // cùng key và chưa resolvedAt là cùng một sự cố
+  level      String    // INFO | CANH_BAO | NANG
+  source     String
+  code       String
+  text       String
+  count      Int       @default(1)
+  firstAt    DateTime  @default(now())
+  lastAt     DateTime  @default(now())
+  resolvedAt DateTime?
+
+  @@index([key])
+  @@index([lastAt])
+}

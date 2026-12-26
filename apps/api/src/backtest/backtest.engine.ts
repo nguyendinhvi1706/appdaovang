@@ -1,6 +1,6 @@
 import { Candle } from '../market/market.service';
 import { detectStructure, detectSwings } from '../smc/smc.engine';
-import { detectCyclicalExtremes, fisherTransform } from '../ai/indicators';
+import { atrWilder, detectCyclicalExtremes, ema, fisherTransform, rsi } from '../data/indicators';
 import { Costs, costInR } from './costs';
 import { decideIctSetup, decideLiveSetup } from './live-setup.strategy';
 
@@ -60,54 +60,11 @@ export type BacktestResult = {
 /** Báo tiến độ: đã xong bao nhiêu trên tổng số */
 export type Tick = (done: number, total: number) => void;
 
-// ---------- Chỉ báo dạng chuỗi ----------
-function emaSeries(closes: number[], period: number): (number | null)[] {
-  const out: (number | null)[] = new Array(closes.length).fill(null);
-  if (closes.length < period) return out;
-  const k = 2 / (period + 1);
-  let e = closes.slice(0, period).reduce((a, b) => a + b, 0) / period;
-  out[period - 1] = e;
-  for (let i = period; i < closes.length; i++) {
-    e = closes[i] * k + e * (1 - k);
-    out[i] = e;
-  }
-  return out;
-}
-
-function rsiSeries(closes: number[], period: number): (number | null)[] {
-  const out: (number | null)[] = new Array(closes.length).fill(null);
-  if (closes.length < period + 1) return out;
-  let avgGain = 0, avgLoss = 0;
-  for (let i = 1; i <= period; i++) {
-    const d = closes[i] - closes[i - 1];
-    if (d > 0) avgGain += d; else avgLoss -= d;
-  }
-  avgGain /= period; avgLoss /= period;
-  out[period] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
-  for (let i = period + 1; i < closes.length; i++) {
-    const d = closes[i] - closes[i - 1];
-    avgGain = (avgGain * (period - 1) + Math.max(d, 0)) / period;
-    avgLoss = (avgLoss * (period - 1) + Math.max(-d, 0)) / period;
-    out[i] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
-  }
-  return out;
-}
-
-function atrSeries(c: Candle[], period: number): (number | null)[] {
-  const out: (number | null)[] = new Array(c.length).fill(null);
-  const trs: number[] = [0];
-  for (let i = 1; i < c.length; i++) {
-    trs.push(Math.max(c[i].high - c[i].low, Math.abs(c[i].high - c[i - 1].close), Math.abs(c[i].low - c[i - 1].close)));
-  }
-  let a = 0;
-  for (let i = 1; i <= period && i < trs.length; i++) a += trs[i];
-  a /= period;
-  if (period < c.length) out[period] = a;
-  for (let i = period + 1; i < c.length; i++) {
-    a = (a * (period - 1) + trs[i]) / period;
-    out[i] = a;
-  }
-  return out;
+/** Vị trí của nến mở lúc `time`, −1 nếu không có. Nến đã xếp theo giờ nên dò nhị phân, đỡ phải dựng bảng tra cho hàng trăm nghìn nến. */
+function indexAt(c: Candle[], time: number): number {
+  let a = 0, b = c.length - 1;
+  while (a <= b) { const m = (a + b) >> 1; if (c[m].time === time) return m; if (c[m].time < time) a = m + 1; else b = m - 1; }
+  return -1;
 }
 
 // ---------- Tín hiệu theo chiến lược ----------
@@ -116,37 +73,30 @@ function buildSignals(c: Candle[], cfg: BacktestConfig): ('buy' | 'sell' | null)
   const signals: ('buy' | 'sell' | null)[] = new Array(c.length).fill(null);
 
   if (cfg.strategy === 'ema_cross') {
-    const fast = emaSeries(closes, cfg.emaFast);
-    const slow = emaSeries(closes, cfg.emaSlow);
+    const fast = ema(closes, cfg.emaFast);
+    const slow = ema(closes, cfg.emaSlow);
     for (let i = 1; i < c.length; i++) {
       if (fast[i - 1] == null || slow[i - 1] == null || fast[i] == null || slow[i] == null) continue;
       if (fast[i - 1]! <= slow[i - 1]! && fast[i]! > slow[i]!) signals[i] = 'buy';
       if (fast[i - 1]! >= slow[i - 1]! && fast[i]! < slow[i]!) signals[i] = 'sell';
     }
   } else if (cfg.strategy === 'rsi_reversion') {
-    const rsi = rsiSeries(closes, cfg.rsiPeriod);
+    const line = rsi(closes, cfg.rsiPeriod);
     for (let i = 1; i < c.length; i++) {
-      if (rsi[i - 1] == null || rsi[i] == null) continue;
-      if (rsi[i - 1]! < cfg.rsiLower && rsi[i]! >= cfg.rsiLower) signals[i] = 'buy';
-      if (rsi[i - 1]! > cfg.rsiUpper && rsi[i]! <= cfg.rsiUpper) signals[i] = 'sell';
+      if (line[i - 1] == null || line[i] == null) continue;
+      if (line[i - 1]! < cfg.rsiLower && line[i]! >= cfg.rsiLower) signals[i] = 'buy';
+      if (line[i - 1]! > cfg.rsiUpper && line[i]! <= cfg.rsiUpper) signals[i] = 'sell';
     }
   } else if (cfg.strategy === 'smc_bos') {
-    const swings = detectSwings(c);
-    const events = detectStructure(c, swings);
-    const byTime = new Map(c.map((x, i) => [x.time, i]));
-    for (const ev of events) {
-      if (ev.type !== 'BOS') continue;
-      const i = byTime.get(ev.time);
-      if (i != null) signals[i] = ev.direction === 'bull' ? 'buy' : 'sell';
+    for (const ev of detectStructure(c, detectSwings(c))) {
+      const i = ev.type === 'BOS' ? indexAt(c, ev.time) : -1;
+      if (i >= 0) signals[i] = ev.direction === 'bull' ? 'buy' : 'sell';
     }
   } else if (cfg.strategy === 'cyclical_extreme') {
-    const points = fisherTransform(c, cfg.fisherPeriod);
-    const extremes = detectCyclicalExtremes(points, cfg.fisherThreshold);
-    const byTime = new Map(c.map((x, i) => [x.time, i]));
-    for (const e of extremes) {
-      const i = byTime.get(e.time);
+    for (const e of detectCyclicalExtremes(fisherTransform(c, cfg.fisherPeriod), cfg.fisherThreshold)) {
+      const i = indexAt(c, e.time);
       // Cực trị đáy (type 'low') → kỳ vọng đảo chiều tăng → BUY; đỉnh → SELL
-      if (i != null) signals[i] = e.type === 'low' ? 'buy' : 'sell';
+      if (i >= 0) signals[i] = e.type === 'low' ? 'buy' : 'sell';
     }
   } else if (cfg.strategy === 'grid_369') {
     // Lưới "369" — dịch nguyên mẫu số học từ tài liệu gốc (chu kỳ lặp mỗi `grid369Unit` đơn vị giá,
@@ -251,7 +201,7 @@ export function runBacktest(c: Candle[], cfg: BacktestConfig, tick?: Tick): Back
     return runLiveSetupBacktest(c, cfg, tick);
   }
   const signals = buildSignals(c, cfg);
-  const atr = atrSeries(c, cfg.atrPeriod);
+  const atr = atrWilder(c, cfg.atrPeriod);
   const book = new Book(cfg, c[0].time, 1);
   let pos: Pos | null = null;
 
@@ -333,8 +283,9 @@ function runLiveSetupBacktest(c: Candle[], cfg: BacktestConfig, tick?: Tick): Ba
 /** curve: vốn sau từng lệnh, phần tử đầu là vốn ban đầu */
 function statsOf(rows: Row[], curve: number[]): BacktestStats {
   const start = curve[0], balance = curve[curve.length - 1], n = rows.length;
-  const wins = rows.filter((t) => t.pnl > 0);
-  const losses = rows.filter((t) => t.pnl <= 0);
+  // Phân thắng thua theo R. Chạy nhiều năm mà vốn cạn dần thì tiền lãi mỗi lệnh có thể làm tròn về 0, đếm theo tiền sẽ sai tỷ lệ thắng.
+  const wins = rows.filter((t) => t.r > 0);
+  const losses = rows.filter((t) => t.r <= 0);
   const grossProfit = wins.reduce((s, t) => s + t.pnl, 0);
   const grossLoss = Math.abs(losses.reduce((s, t) => s + t.pnl, 0));
   let peak = start, maxDD = 0;
@@ -344,7 +295,7 @@ function statsOf(rows: Row[], curve: number[]): BacktestStats {
   }
   let streak = 0, maxStreak = 0;
   for (const t of rows) {
-    streak = t.pnl <= 0 ? streak + 1 : 0;
+    streak = t.r <= 0 ? streak + 1 : 0;
     maxStreak = Math.max(maxStreak, streak);
   }
   const mean = n ? rows.reduce((s, t) => s + t.r, 0) / n : 0;

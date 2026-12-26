@@ -1,3 +1,4 @@
+import { atrLast, emaLast } from '../data/indicators';
 import { Candle } from '../market/market.service';
 import { dealingRange, detectEqualLevels, detectStructure, detectSwings, Swing } from '../smc/smc.engine';
 
@@ -18,24 +19,6 @@ import { dealingRange, detectEqualLevels, detectStructure, detectSwings, Swing }
  */
 
 export type LiveSetup = { direction: 'BUY' | 'SELL'; entry: number; sl: number; tp: number; rr: number };
-
-// ---------- Chỉ báo cục bộ (bản backtest, không phụ thuộc AiService) ----------
-function atrOf(c: Candle[], period = 14): number | null {
-  if (c.length < period + 1) return null;
-  let sum = 0;
-  for (let i = c.length - period; i < c.length; i++) {
-    sum += Math.max(c[i].high - c[i].low, Math.abs(c[i].high - c[i - 1].close), Math.abs(c[i].low - c[i - 1].close));
-  }
-  return sum / period;
-}
-
-function emaOf(values: number[], period: number): number | null {
-  if (values.length < period) return null;
-  const k = 2 / (period + 1);
-  let e = values.slice(0, period).reduce((a, b) => a + b, 0) / period;
-  for (let i = period; i < values.length; i++) e = values[i] * k + e * (1 - k);
-  return e;
-}
 
 /** Gộp N nến liên tiếp thành 1 (M15 × 4 = H1) */
 function aggregateBy(c: Candle[], factor: number): Candle[] {
@@ -171,7 +154,7 @@ function coreSweepModel(window: Candle[], opts: ModelOpts): SetupDiagnosis {
     return no(`Ngoài Killzone — hiện ${h}h UTC, chỉ giao dịch London 07-10h hoặc New York 12-15h UTC`);
   }
 
-  const aRef = atrOf(m15) ?? spot * 0.005;
+  const aRef = atrLast(m15) ?? spot * 0.005;
   const minSlDist = Math.max(aRef * 1.5, spot * 0.001);
   const swings = detectSwings(m15);
   if (swings.length < 6) return no('Chưa đủ swing để đọc cấu trúc');
@@ -334,7 +317,7 @@ export function decideLiveSetup(window: Candle[], method: 'SMC' | 'SK'): LiveSet
   if (window.length < 300) return null;
   const m15 = window;
   const spot = m15[m15.length - 1].close;
-  const aRef = atrOf(m15) ?? spot * 0.005;
+  const aRef = atrLast(m15) ?? spot * 0.005;
   const minSlDist = Math.max(aRef * 1.5, spot * 0.001);
   return decideSkGoldenPocket(m15, aRef, minSlDist, spot, detectSwings(m15));
 }
@@ -364,7 +347,7 @@ function decideSkGoldenPocket(
     const ev = detectStructure(c, detectSwings(c)).slice(-1)[0] ?? null;
     if (ev) return ev.direction === 'bull';
     const cl = c.map((x) => x.close);
-    const a = emaOf(cl, 20), b = emaOf(cl, 50);
+    const a = emaLast(cl, 20), b = emaLast(cl, 50);
     return a != null && b != null ? a >= b : null;
   };
   const h4Bull = trendOf(aggregateBy(m15, 16));

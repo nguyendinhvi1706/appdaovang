@@ -14,6 +14,7 @@ const nav: { group: string; items: { href: string; label: string; icon: string }
     { href: '/risk', label: 'Tính rủi ro', icon: '🛡️' },
   ] },
   { group: 'Phân tích', items: [
+    { href: '/market', label: 'Thị trường', icon: '🕯️' },
     { href: '/ai', label: 'AI Trader', icon: '🤖' },
     { href: '/thesis', label: 'Luận điểm', icon: '🧭' },
     { href: '/volatility', label: 'Biến động', icon: '🌡️' },

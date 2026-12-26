@@ -18,7 +18,8 @@ const candles = walk(5000, 900, 1), big = walk(40000, 900, 2);
   const r = await svc.run('backtest', { candles: pack(candles), cfg }, { onProgress: (p) => seen.push(p) });
   worst = Math.max(worst, Date.now() - last); // tính luôn đoạn khựng ngay trước khi xong
   clearInterval(beat);
-  ok(JSON.stringify(r) === JSON.stringify(runBacktest(candles, cfg)), `luồng riêng ra đúng kết quả như tính thẳng (${r.stats.totalTrades} lệnh)`);
+  const { data, ...rest } = r;
+  ok(JSON.stringify(rest) === JSON.stringify(runBacktest(candles, cfg)) && data.count === 5000 && data.tail.length === 3000, `luồng riêng ra đúng kết quả như tính thẳng (${r.stats.totalTrades} lệnh)`);
   ok(worst < 250, `luồng chính không bị chặn (khựng lâu nhất ${worst} ms)`);
 
   // Xếp hàng, mỗi lúc một lượt

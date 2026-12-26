@@ -2,8 +2,11 @@
  * Máy chủ API thật (bản đã build), chỉ có thế giới bên ngoài là giả: giá, vĩ mô, tin tức, AI, Telegram. Nhờ vậy chạy ở đâu cũng ra
  * một kết quả, không tốn hạn mức và không cần khoá nào. Mỗi lần chạy XOÁ SẠCH database nên chỉ nhận database có tên kết thúc bằng _test.
  */
+import { createHash } from 'crypto';
 import { createRequire } from 'module';
 import { join } from 'path';
+import { gzipSync } from 'zlib';
+import { m15File, tickFile } from '../files';
 import { Candle, walk } from '../walk';
 import { API, NOW, WEB } from './env';
 
@@ -45,11 +48,25 @@ function frame(step: number): Candle[] {
 }
 const spot = () => { const t = Date.now() / 1000; let p = gold[0].close; for (let i = gold.length - 1; i >= 0; i--) if (gold[i].time <= t) { p = gold[i].close; break; } return p; };
 
+// ---------- Hai kho nến công khai ----------
+// Cắt từ chính dãy giá trên, đúng định dạng file thật. App chỉ nhận file đúng mã băm nên phải sửa cả danh sách nguồn trong bản đã build.
+const at = (iso: string) => Date.parse(`${iso}Z`) / 1000, DENSE = at('2025-06-01T22:00:00'), SEAM = at('2026-11-05T00:15:00'), LAST = at('2026-12-03T22:00:00');
+const cut = (from: number, to: number) => gold.filter((c) => c.time >= from && c.time < to);
+const history: Record<string, { from: number; to: number; file: Uint8Array }> = {
+  2012: { from: 0, to: DENSE, file: Buffer.from(m15File(need('./dist/data/frames.js').group(cut(0, DENSE), '15m'))) },
+  2020: { from: DENSE - 60 * 86400, to: DENSE, file: gzipSync(tickFile(cut(DENSE - 60 * 86400, DENSE))) },
+  2021: { from: DENSE, to: SEAM, file: gzipSync(tickFile(cut(DENSE, SEAM))) },
+  2026: { from: SEAM, to: LAST, file: gzipSync(tickFile(cut(SEAM, LAST))) },
+};
+const parts: any[] = need('./dist/data/sources.js').PARTS;
+for (const p of parts) { const { file, ...x } = history[p.id]; Object.assign(p, x, { bytes: file.length, sha256: createHash('sha256').update(file).digest('hex') }); }
+
 // ---------- Trang ngoài ----------
 const iso = (h: number) => new Date(Date.now() + h * 3600_000), day = (n: number) => new Real(Date.now() - n * 86400_000).toISOString().slice(0, 10);
 const json = (b: unknown, o: ResponseInit = {}) => new Response(JSON.stringify(b), o);
 const rss = (name: string) => `<rss><channel>${Array.from({ length: 6 }, (_, i) => `<item><title>${name}: vàng đi ngang trước giờ công bố CPI, bản tin số ${i + 1}</title><link>https://tin.gia/${i}</link><pubDate>${iso(-i - 1).toUTCString()}</pubDate><description>Giá vàng dao động trong biên độ hẹp khi nhà đầu tư chờ số liệu lạm phát của Mỹ.</description></item>`).join('')}</channel></rss>`;
 const outside: Record<string, (u: URL, o?: RequestInit) => Response> = {
+  'raw.githubusercontent.com': (u) => new Response(history[parts.find((p) => p.url === u.href)?.id]?.file as any),
   'api.twelvedata.com': (u) => {
     const q = u.searchParams, pair = q.get('symbol')!, till = q.get('end_date'), step = STEP[q.get('interval')!];
     const last = Math.min(Date.now() / 1000, till ? Date.parse(`${till.replace(' ', 'T')}Z`) / 1000 : Infinity);
@@ -84,7 +101,9 @@ globalThis.fetch = (async (input: any, o?: RequestInit) => {
 
 (async () => {
   const { PrismaClient } = need('@prisma/client'), db = new PrismaClient();
-  for (const t of ['storedFile', 'marketItem', 'sharedItem', 'journalEntry', 'aiSetup', 'thesisLog', 'appSetting', 'user']) await db[t].deleteMany();
+  for (const t of ['storedFile', 'marketItem', 'sharedItem', 'journalEntry', 'aiSetup', 'thesisLog', 'candleBlock', 'healthEvent', 'appSetting', 'user']) await db[t].deleteMany();
   await db.$disconnect();
+  // Kho nến đợi 45 giây rồi mới làm việc để nhường lúc máy chủ khởi động. Ở đây thì làm ngay.
+  need('./dist/data/data.service.js').DataService.prototype.onApplicationBootstrap = function () { const run = () => this.tick().catch(console.error); this.timers = [setTimeout(run, 300), setInterval(run, 1000)]; };
   need('./dist/main.js');
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -1,7 +1,7 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { MarketService } from '../market/market.service';
 import { dealingRange, detectEqualLevels, detectFVG, detectOrderBlocks, detectStructure, detectSwings } from './smc.engine';
-import { detectCyclicalExtremes, fisherTransform } from '../ai/indicators';
+import { detectCyclicalExtremes, fisherTransform } from '../data/indicators';
 
 const FISHER_PERIOD = 10;
 const FISHER_THRESHOLD = 1.2;

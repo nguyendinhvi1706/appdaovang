@@ -77,6 +77,14 @@ Yahoo Finance đã gỡ bỏ ticker giá spot vàng (`XAUUSD=X`, lỗi 404 vĩnh
 
 Không cấu hình vẫn hoạt động bình thường (tự rơi về GC=F), đây chỉ là bước nâng cao độ chính xác. Việc theo dõi thắng/thua của setup đã tạo không dùng Twelve Data (dùng giá spot Swissquote không giới hạn), nên gói miễn phí (800 request/ngày) vẫn đủ dùng thoải mái chỉ cho việc tạo setup mới.
 
+## Kho nến 14 năm
+
+Không phải làm gì thêm. Sau khi deploy khoảng một phút, máy chủ tự tải nến vàng từ 05/2012 rồi ghi vào Neon (chừng 18 MB). Việc này làm một lần, mất vài phút, và tạm dừng nếu rơi vào giờ phiên Mỹ. Từ đó mỗi đêm máy chủ ghi thêm nến của ngày vừa đóng, tốn một lượt gọi Twelve Data.
+
+Xem tiến độ ở trang **Thị trường**, hoặc mở `https://<địa chỉ API>/api/health` và nhìn mục `data`: `kho` là `XONG` nghĩa là đã nạp đủ, `ghiToi` là ngày gần nhất đã ghi. Mục `ramMB.dinh` là mức bộ nhớ cao nhất từ lúc khởi động, Render cho tối đa 512.
+
+Muốn bỏ kho nến thì tắt công tắc “Dùng kho nến” ở trang Thị trường. Muốn xoá hẳn thì quay lại bản code cũ rồi chạy ba dòng SQL ghi ở đầu file `apps/api/prisma/migrations/20261226140000_data_store/migration.sql`.
+
 ## Giữ máy chủ luôn thức
 
 Không phải làm gì thêm. Render miễn phí tắt máy sau 15 phút không có ai gọi, nên máy chủ tự gọi chính nó mỗi 9 phút, và GitHub Actions (`keepalive.yml`) gọi thêm mỗi 10 phút để dự phòng.

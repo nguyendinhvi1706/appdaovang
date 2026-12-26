@@ -36,6 +36,8 @@ jobs:
       - run: pnpm --filter api build
       - run: pnpm --filter web build
       - run: pnpm --filter api prisma migrate deploy
+      # File migration viết tay phải khớp với schema.prisma, lệch là hỏng ngay ở đây chứ không đợi tới máy chủ thật
+      - run: pnpm --filter api prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e
       - uses: actions/upload-artifact@v4

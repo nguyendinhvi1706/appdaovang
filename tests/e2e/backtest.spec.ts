@@ -34,6 +34,7 @@ test('bấm Dừng thì dừng hẳn', async ({ page }) => {
   await watch(page);
   await page.goto('/backtest');
   await settle(page);
+  await page.getByLabel('Symbol').selectOption('EURUSD'); // mã này phải tải từng trang từ nguồn nên đủ lâu để bấm dừng
   await page.getByLabel('Khung').selectOption('5m');
   await page.getByRole('button', { name: 'Chạy backtest' }).click();
   await page.getByRole('button', { name: 'Dừng' }).click();

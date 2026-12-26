@@ -4,6 +4,11 @@ import { computeVolatility } from './volatility';
 import { pipSpec } from '../ai/analysis';
 
 type CacheEntry = { data: unknown; expires: number };
+type Interval = '5m' | '15m' | '30m' | '1h' | '4h' | '1d';
+const TD_INTERVAL: Record<Interval, string> = { '5m': '5min', '15m': '15min', '30m': '30min', '1h': '1h', '4h': '4h', '1d': '1day' };
+/** Hạn mức mỗi ngày của Twelve Data gói miễn phí, và số nến tối đa mỗi lần gọi */
+export const TD_LIMIT = 800;
+const TD_PAGE = 5000;
 
 export type Candle = { time: number; open: number; high: number; low: number; close: number };
 
@@ -144,41 +149,42 @@ export class MarketService implements OnApplicationBootstrap {
     return out;
   }
 
+  /** Đếm lượt gọi Twelve Data trong ngày. Hết hạn mức thì tối đó app không ra được lệnh, nên những chỗ không gấp phải biết để nhường. */
+  private spent = { day: '', n: 0 };
+  tdUsed(): number { return this.spent.day === new Date().toISOString().slice(0, 10) ? this.spent.n : 0; }
+
+  /** Gọi time_series của Twelve Data, trả nến xếp theo giờ tăng dần. Ném lỗi khi nguồn từ chối hoặc không có số liệu. */
+  private async timeSeries(clean: string, interval: Interval, size: number, timeoutMs: number, endDate?: string | null): Promise<Candle[]> {
+    const params = [
+      `symbol=${encodeURIComponent(`${clean.slice(0, 3)}/${clean.slice(3)}`)}`, `interval=${TD_INTERVAL[interval]}`, `outputsize=${size}`, 'timezone=UTC',
+      `apikey=${process.env.TWELVEDATA_API_KEY}`, ...(endDate ? [`end_date=${encodeURIComponent(endDate)}`] : []),
+    ].join('&');
+    this.spent = { day: new Date().toISOString().slice(0, 10), n: this.tdUsed() + 1 };
+    const res = await fetch(`https://api.twelvedata.com/time_series?${params}`, { signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json: any = await res.json();
+    if (json?.status === 'error' || !Array.isArray(json?.values) || !json.values.length) throw new Error(json?.message ?? 'không có dữ liệu');
+    return json.values.map((v: any) => ({
+      time: Math.floor(new Date(v.datetime.replace(' ', 'T') + 'Z').getTime() / 1000),
+      open: +v.open, high: +v.high, low: +v.low, close: +v.close,
+    })).reverse(); // nguồn trả mới nhất trước
+  }
+
   /** Nến OHLC giá spot thật từ Twelve Data (time_series) — thay thế Yahoo "XAUUSD=X" đã bị Yahoo gỡ
    *  bỏ (404 vĩnh viễn). Cần biến môi trường TWELVEDATA_API_KEY (đăng ký free tại twelvedata.com,
    *  chỉ cần email). Free tier giới hạn 800 request/ngày — chỉ dùng hàm này cho việc TẠO setup (ít
    *  lần gọi), việc THEO DÕI setup đã tạo dùng giá spot Swissquote (không giới hạn) — xem ai.service.
    *  Trả null nếu chưa cấu hình hoặc gọi lỗi — nơi gọi sẽ tự rơi về chuỗi fallback Yahoo cũ. */
-  private async twelveDataCandles(symbol: string, interval: '5m' | '15m' | '30m' | '1h' | '4h' | '1d', raw500 = false): Promise<Candle[] | null> {
-    const apikey = process.env.TWELVEDATA_API_KEY;
-    if (!apikey) return null;
+  private async twelveDataCandles(symbol: string, interval: Interval, raw500 = false): Promise<Candle[] | null> {
     const clean = symbol.replace('=X', '').toUpperCase();
-    if (!/^[A-Z]{6}$/.test(clean)) return null; // Twelve Data ở đây chỉ dùng cho cặp FX/kim loại 6 ký tự
-    const pair = `${clean.slice(0, 3)}/${clean.slice(3)}`;
-    const intervalMap: Record<string, string> = { '5m': '5min', '15m': '15min', '30m': '30min', '1h': '1h', '4h': '4h', '1d': '1day' };
-    const url = `https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(pair)}&interval=${intervalMap[interval]}&outputsize=500&timezone=UTC&apikey=${apikey}`;
+    // Twelve Data ở đây chỉ dùng cho cặp FX/kim loại 6 ký tự
+    if (!process.env.TWELVEDATA_API_KEY || !/^[A-Z]{6}$/.test(clean)) return null;
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
-      if (!res.ok) {
-        console.warn(`[twelvedata] ${pair} ${interval}: HTTP ${res.status}`);
-        return null;
-      }
-      const json: any = await res.json();
-      if (json?.status === 'error' || !Array.isArray(json?.values)) {
-        console.warn(`[twelvedata] ${pair} ${interval}: ${json?.message ?? 'không có dữ liệu'}`);
-        return null;
-      }
-      // Twelve Data trả mới nhất trước — đảo lại cho đúng thứ tự thời gian tăng dần như phần còn lại của app
-      const raw: Candle[] = json.values
-        .map((v: any) => ({
-          time: Math.floor(new Date(v.datetime.replace(' ', 'T') + 'Z').getTime() / 1000),
-          open: +v.open, high: +v.high, low: +v.low, close: +v.close,
-        }))
-        .reverse();
+      const raw = await this.timeSeries(clean, interval, 500, 15_000);
       const out = raw500 ? raw : this.stripSyntheticCandles(raw);
       return out.length ? out : null;
     } catch (e: any) {
-      console.warn(`[twelvedata] ${pair} ${interval}: ${e.message}`);
+      console.warn(`[twelvedata] ${clean} ${interval}: ${e.message}`);
       return null;
     }
   }
@@ -186,7 +192,7 @@ export class MarketService implements OnApplicationBootstrap {
   /** Nến OHLC — ưu tiên giá spot thật từ Twelve Data, rơi về Yahoo Finance (và futures COMEX) nếu
    *  Twelve Data chưa cấu hình hoặc lỗi. Trả kèm `ticker` thực tế đã dùng để nơi cần độ chính xác
    *  giá (Setup lệnh) tự quyết định có tin dữ liệu hay không — xem candlesWithSource(). */
-  private candlesRaw(symbol: string, interval: '5m' | '15m' | '30m' | '1h' | '4h' | '1d' = '1h'): Promise<{ data: Candle[]; ticker: string | null }> {
+  private candlesRaw(symbol: string, interval: Interval = '1h'): Promise<{ data: Candle[]; ticker: string | null }> {
     const ranges: Record<string, string> = { '5m': '5d', '15m': '5d', '30m': '1mo', '1h': '1mo', '4h': '3mo', '1d': '6mo' };
     const yInterval = interval === '4h' ? '1h' : interval; // Yahoo không có 4h, gộp từ 1h
     return this.cached(`candles:${symbol}:${interval}`, 60_000, async () => {
@@ -253,13 +259,13 @@ export class MarketService implements OnApplicationBootstrap {
     return this.cached(`spot5m:${symbol}`, 40_000, () => this.twelveDataCandles(symbol, '5m', true));
   }
 
-  candles(symbol: string, interval: '5m' | '15m' | '30m' | '1h' | '4h' | '1d' = '1h'): Promise<Candle[]> {
+  candles(symbol: string, interval: Interval = '1h'): Promise<Candle[]> {
     return this.candlesRaw(symbol, interval).then((r) => r.data);
   }
 
   /** Như candles(), nhưng kèm ticker nguồn thực tế — dùng ở nơi cần biết có đang lấy nhầm giá
    *  hợp đồng tương lai (GC=F/SI=F) thay vì giá spot thật (XAUUSD=X) hay không, VD Setup lệnh. */
-  candlesWithSource(symbol: string, interval: '5m' | '15m' | '30m' | '1h' | '4h' | '1d' = '1h'): Promise<{ data: Candle[]; ticker: string | null }> {
+  candlesWithSource(symbol: string, interval: Interval = '1h'): Promise<{ data: Candle[]; ticker: string | null }> {
     return this.candlesRaw(symbol, interval);
   }
 
@@ -274,62 +280,12 @@ export class MarketService implements OnApplicationBootstrap {
    * tới khi đủ `maxBars` hoặc hết dữ liệu. Có nghỉ giữa các lần gọi vì gói free giới hạn 8 lần/phút.
    * Kết quả cache 30 phút (backtest hay chạy lại nhiều lần với cùng bộ dữ liệu).
    */
-  deepCandles(
-    symbol: string,
-    interval: '5m' | '15m' | '30m' | '1h' | '4h' | '1d' = '15m',
-    maxBars = 20000,
-    onPage?: (part: number) => void,
-  ): Promise<Candle[]> {
+  deepCandles(symbol: string, interval: Interval = '15m', maxBars = 20000, onPage?: (part: number) => void): Promise<Candle[]> {
     return this.cached(`deep:${symbol}:${interval}:${maxBars}`, 30 * 60_000, async () => {
-      const apikey = process.env.TWELVEDATA_API_KEY;
       const clean = symbol.replace('=X', '').toUpperCase();
       // Không có key hoặc không phải cặp 6 ký tự → giữ nguyên hành vi cũ (500 nến)
-      if (!apikey || !/^[A-Z]{6}$/.test(clean)) return this.candles(symbol, interval);
-
-      const pair = `${clean.slice(0, 3)}/${clean.slice(3)}`;
-      const intervalMap: Record<string, string> = { '5m': '5min', '15m': '15min', '30m': '30min', '1h': '1h', '4h': '4h', '1d': '1day' };
-      const tdInterval = intervalMap[interval];
-      const PAGE = 5000; // giới hạn mỗi lần gọi của Twelve Data
-
-      const all: Candle[] = [];
-      let endDate: string | null = null; // null = mới nhất
-      for (let page = 0; page < Math.ceil(maxBars / PAGE) + 2 && all.length < maxBars; page++) {
-        const params = [
-          `symbol=${encodeURIComponent(pair)}`,
-          `interval=${tdInterval}`,
-          `outputsize=${PAGE}`,
-          'timezone=UTC',
-          `apikey=${apikey}`,
-          ...(endDate ? [`end_date=${encodeURIComponent(endDate)}`] : []),
-        ].join('&');
-        try {
-          const res = await fetch(`https://api.twelvedata.com/time_series?${params}`, { signal: AbortSignal.timeout(20_000) });
-          if (!res.ok) { console.warn(`[deepCandles] ${pair} trang ${page}: HTTP ${res.status}`); break; }
-          const json: any = await res.json();
-          if (json?.status === 'error' || !Array.isArray(json?.values) || !json.values.length) {
-            if (page === 0) console.warn(`[deepCandles] ${pair}: ${json?.message ?? 'không có dữ liệu'}`);
-            break;
-          }
-          const page1: Candle[] = json.values
-            .map((v: any) => ({
-              time: Math.floor(new Date(v.datetime.replace(' ', 'T') + 'Z').getTime() / 1000),
-              open: +v.open, high: +v.high, low: +v.low, close: +v.close,
-            }))
-            .reverse(); // Twelve Data trả mới nhất trước
-          all.unshift(...page1);
-          onPage?.(Math.min(1, all.length / maxBars));
-
-          // Trang sau lấy khoảng thời gian TRƯỚC nến cũ nhất vừa nhận
-          const oldest = page1[0];
-          if (!oldest) break;
-          endDate = new Date((oldest.time - 1) * 1000).toISOString().slice(0, 19).replace('T', ' ');
-          if (json.values.length < PAGE) break; // đã hết lịch sử
-          await new Promise((r) => setTimeout(r, 8_000)); // né giới hạn 8 request/phút của gói free
-        } catch (e: any) {
-          console.warn(`[deepCandles] ${pair} trang ${page}: ${e.message}`);
-          break;
-        }
-      }
+      if (!process.env.TWELVEDATA_API_KEY || !/^[A-Z]{6}$/.test(clean)) return this.candles(symbol, interval);
+      const all = await this.pages(clean, interval, Math.ceil(maxBars / TD_PAGE) + 2, (c) => { onPage?.(Math.min(1, c.length / maxBars)); return c.length >= maxBars; });
       if (!all.length) return this.candles(symbol, interval);
 
       // Khử trùng lặp giữa các trang + sắp xếp + lọc nến giả cuối tuần (giống candlesRaw)
@@ -339,6 +295,32 @@ export class MarketService implements OnApplicationBootstrap {
         .filter((c) => (seen.has(c.time) ? false : (seen.add(c.time), true)));
       return this.stripSyntheticCandles(merged).slice(-maxBars);
     });
+  }
+
+  /**
+   * Nến 5 phút thô từ lúc `since` tới bây giờ, để ghi vào kho. Ít nhất một trang, tức khoảng 17 ngày, vì một trang hay vài nến cũng tốn một lượt.
+   * null khi không có khoá, nguồn lỗi, hoặc đứt giữa chừng nên chưa lùi được tới `since`.
+   */
+  async spotSince(symbol: string, since: number): Promise<Candle[] | null> {
+    if (!process.env.TWELVEDATA_API_KEY) return null;
+    const all = await this.pages(symbol, '5m', 12, (c) => c[0].time <= since);
+    return all.length && all[0].time <= since ? all : null;
+  }
+
+  /** Tải lùi từng trang nến thô cho tới khi `enough`, hết số trang hoặc hết lịch sử. Lỗi giữa chừng thì trả phần đã có. */
+  private async pages(clean: string, interval: Interval, maxPages: number, enough: (all: Candle[]) => boolean): Promise<Candle[]> {
+    const all: Candle[] = [];
+    for (let page = 0, end: string | null = null; page < maxPages; page++) {
+      let rows: Candle[];
+      try { rows = await this.timeSeries(clean, interval, TD_PAGE, 20_000, end); }
+      catch (e: any) { console.warn(`[twelvedata] ${clean} ${interval} trang ${page}: ${e.message}`); break; }
+      all.unshift(...rows);
+      if (enough(all) || rows.length < TD_PAGE) break;
+      // Trang sau lấy khoảng thời gian TRƯỚC nến cũ nhất vừa nhận. Nghỉ 8 giây vì gói miễn phí cho 8 lượt mỗi phút.
+      end = new Date((rows[0].time - 1) * 1000).toISOString().slice(0, 19).replace('T', ' ');
+      await new Promise((r) => setTimeout(r, 8_000));
+    }
+    return all;
   }
 
   /** true nếu ticker là hợp đồng tương lai (basis trôi theo thời gian, không phải giá spot thật) */

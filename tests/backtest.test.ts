@@ -2,6 +2,8 @@ import { runBacktest } from '../apps/api/src/backtest/backtest.engine';
 import { BacktestService } from '../apps/api/src/backtest/backtest.service';
 import { costInR, costsOf } from '../apps/api/src/backtest/costs';
 import { ComputeService } from '../apps/api/src/compute/compute.service';
+import { toBlocks } from '../apps/api/src/data/block';
+import { group } from '../apps/api/src/data/frames';
 import { detectEqualLevels, detectSwings } from '../apps/api/src/smc/smc.engine';
 import { SLIP_BP, SPREAD_BP } from '../apps/api/src/daily/us-open';
 import { Candle, walk } from './walk';
@@ -71,7 +73,9 @@ ok(same, 'đỉnh đáy và vùng bằng nhau trùng khớp cách tính cũ trê
   const compute = new ComputeService(), hold: { go?: () => void } = {};
   let wait = false;
   const market: any = { deepCandles: async (_s: string, _i: string, n: number, onPage?: (p: number) => void) => { onPage?.(0.5); if (wait) await new Promise<void>((r) => { hold.go = r; }); return n < 100 ? c.slice(0, 20) : c.slice(-n); } };
-  const svc = new BacktestService(market, compute), dto: any = { ...base, symbol: 'XAUUSD', interval: '15m', maxBars: 5000 };
+  let store: any = null;
+  const data: any = { forBacktest: async (_s: string, tf: string, n: number) => store?.(tf, n) ?? null };
+  const svc = new BacktestService(market, compute, data), dto: any = { ...base, symbol: 'XAUUSD', interval: '15m', maxBars: 5000 };
   const until = async (id: string, user = 'u') => { for (let i = 0; i < 400; i++) { const j = svc.get(user, id); if (!['TAI', 'CHO', 'TINH'].includes(j.state)) return j; await new Promise((r) => setTimeout(r, 25)); } throw new Error('chờ mãi không xong'); };
 
   const a = svc.start('u', dto), done: any = await until(a.id);
@@ -92,5 +96,19 @@ ok(same, 'đỉnh đáy và vùng bằng nhau trùng khớp cách tính cũ trê
   ok(few.state === 'LOI' && /Không đủ dữ liệu nến/.test(few.error!), 'thiếu nến thì báo rõ lý do');
   for (let i = 0; i < 8; i++) await until(svc.start(`u${i}`, dto).id, `u${i}`);
   ok((svc as any).jobs.size <= 5, 'kết quả cũ được bỏ bớt, không phình bộ nhớ');
+
+  // Đọc từ kho nến
+  const direct: any = await svc.run({ ...dto, maxBars: 9000 });
+  let asked: any[] = [];
+  store = (tf: string, n: number) => { asked = [tf, n]; return { tf: tf === '30m' ? '15m' : tf, blocks: toBlocks(c, '15m') }; };
+  const kept: any = await svc.run({ ...dto, maxBars: 9000 });
+  ok(kept.source === 'kho' && direct.source === 'nguon' && asked.join() === '15m,9000' && JSON.stringify(kept.stats) === JSON.stringify(direct.stats) && JSON.stringify(kept.candles) === JSON.stringify(direct.candles), 'cùng số nến thì đọc từ kho hay tải từ nguồn đều ra một kết quả');
+  const m30: any = await svc.run({ ...dto, interval: '30m', maxBars: 3000 }), byHand = runBacktest(group(c, '30m').slice(-3000), { ...base, costs: gold });
+  ok(JSON.stringify(m30.stats) === JSON.stringify(byHand.stats) && m30.candleCount === 3000, 'khung 30 phút được gộp từ nến 15 phút trong kho');
+  const long: any = await svc.run({ ...dto, strategy: 'grid_369', maxBars: 500000 }), full = runBacktest(c, { ...base, strategy: 'grid_369', costs: gold });
+  ok(full.trades.length > 600 && long.trades.length === 300 && long.stats.totalTrades === full.trades.length && JSON.stringify(long.trades[299]) === JSON.stringify(full.trades[full.trades.length - 1]), `nhiều lệnh quá thì chỉ gửi 300 lệnh cuối, thống kê vẫn đủ ${full.trades.length} lệnh`);
+  ok(long.equity.length <= 1500 && long.equity[0].value === 1000 && long.equity[long.equity.length - 1].value === full.stats.finalBalance, 'đường vốn được bớt điểm nhưng giữ đúng hai đầu');
+  const poor = runBacktest(c, { ...base, strategy: 'grid_369', initialBalance: 10, costs: gold }), rate = +((poor.trades.filter((t) => t.r > 0).length / poor.trades.length) * 100).toFixed(1);
+  ok(Math.abs(poor.stats.winRate - rate) < 0.2 && Math.abs(rate - full.stats.winRate) < 3, 'vốn cạn gần hết thì tỷ lệ thắng vẫn đúng, không đếm nhầm lệnh lãi vài xu thành lệnh thua');
   compute.onModuleDestroy();
 })();

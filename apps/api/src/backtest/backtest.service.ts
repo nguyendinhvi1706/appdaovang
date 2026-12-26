@@ -2,6 +2,7 @@ import { HttpException, Injectable, Logger, NotFoundException, ServiceUnavailabl
 import { randomUUID } from 'crypto';
 import { ComputeService, RunOptions, Stopped } from '../compute/compute.service';
 import { pack } from '../compute/pack';
+import { DataService } from '../data/data.service';
 import { MarketService } from '../market/market.service';
 import { RunBacktestDto } from './backtest.dto';
 import { Trade } from './backtest.engine';
@@ -12,13 +13,17 @@ type State = 'TAI' | 'CHO' | 'TINH' | 'XONG' | 'LOI' | 'DUNG';
 type Job = { id: string; userId: string; state: State; progress: number; at: number; error?: string; result?: unknown; stop: AbortController };
 
 const KEEP_MS = 60 * 60_000, KEEP_RESULTS = 5;
+/** Nhiều hơn mức này thì không gửi hết về trình duyệt, điện thoại vẽ không nổi. Thống kê vẫn tính trên toàn bộ lệnh. */
+const SHOW_TRADES = 300, SHOW_POINTS = 1500;
+/** Tải từ nguồn giá thì tối đa chừng này nến, đọc từ kho thì không giới hạn */
+const MAX_REMOTE = 50_000, LONG_RUN = 100_000;
 const active = (j: Job) => ['TAI', 'CHO', 'TINH'].includes(j.state);
 
 @Injectable()
 export class BacktestService {
   private readonly log = new Logger(BacktestService.name);
   private jobs = new Map<string, Job>();
-  constructor(private market: MarketService, private compute: ComputeService) {}
+  constructor(private market: MarketService, private compute: ComputeService, private data: DataService) {}
 
   /** Bắt đầu một lượt chạy nền. Mỗi người một lượt: bấm chạy lần nữa thì bỏ lượt cũ. */
   start(userId: string, dto: RunBacktestDto) {
@@ -66,15 +71,17 @@ export class BacktestService {
   async run(dto: RunBacktestDto, opts: RunOptions & { onPage?: (part: number) => void; onQueue?: () => void } = {}) {
     // Dữ liệu SÂU (nhiều tháng/năm) thay vì 500 nến: cỡ mẫu nhỏ là lý do khiến mọi kết quả backtest
     // trước đây vô nghĩa về mặt thống kê (2-9 lệnh mỗi lần chạy, khoảng tin cậy chứa cả số 0).
-    const candles = await this.market.deepCandles(dto.symbol, dto.interval, dto.maxBars ?? 20000, opts.onPage);
-    if (candles.length < 60) {
+    // Vàng thì đọc từ kho nến, mã khác hoặc kho chưa sẵn sàng thì tải từ nguồn giá.
+    const n = dto.maxBars ?? 20000, stored = await this.data.forBacktest(dto.symbol, dto.interval, n);
+    const candles = stored ? null : await this.market.deepCandles(dto.symbol, dto.interval, Math.min(n, MAX_REMOTE), opts.onPage);
+    if (candles && candles.length < 60) {
       throw new ServiceUnavailableException(`Không đủ dữ liệu nến cho ${dto.symbol} (${dto.interval}).`);
     }
     opts.onQueue?.();
-    const costs = costsOf(dto.symbol);
-    const result = await this.compute.run('backtest', { candles: pack(candles), cfg: { ...dto, costs } }, opts);
-
-    const from = candles[0].time, to = candles[candles.length - 1].time, price = candles[candles.length - 1].close;
+    const costs = costsOf(dto.symbol), cfg = { ...dto, costs };
+    const { data, ...result } = await this.compute.run('backtest', stored ? { ...stored, interval: dto.interval, maxBars: n, cfg } : { candles: pack(candles!), cfg },
+      { ...opts, ...(n > LONG_RUN ? { limitMs: 40 * 60_000 } : {}) });
+    const { from, to, price } = data;
 
     // ---- Kiểm chứng ngoài mẫu: chia đôi theo THỜI GIAN ----
     // Đây là hàng rào chống tự lừa mình quan trọng nhất. Nếu một chiến lược (hoặc một lần "điều
@@ -83,9 +90,9 @@ export class BacktestService {
     const mid = from + (to - from) / 2;
     const half = (list: Trade[]) => {
       if (list.length < 2) return { trades: list.length, winRate: 0, expectancyR: 0, profitFactor: null as number | null };
-      const w = list.filter((t) => t.pnl > 0);
+      const w = list.filter((t) => t.r > 0);
       const gp = w.reduce((s, t) => s + t.pnl, 0);
-      const gl = Math.abs(list.filter((t) => t.pnl <= 0).reduce((s, t) => s + t.pnl, 0));
+      const gl = Math.abs(list.filter((t) => t.r <= 0).reduce((s, t) => s + t.pnl, 0));
       return {
         trades: list.length,
         winRate: +((w.length / list.length) * 100).toFixed(1),
@@ -98,15 +105,25 @@ export class BacktestService {
       config: { ...dto }, // để mở lại trang vẫn biết kết quả này của cấu hình nào
       symbol: dto.symbol.toUpperCase(),
       interval: dto.interval,
-      candleCount: candles.length,
+      candleCount: data.count,
+      source: stored ? 'kho' : 'nguon',
       periodDays: Math.round((to - from) / 86400),
       periodFrom: from,
       periodTo: to,
-      candles: candles.slice(-3000), // biểu đồ chỉ cần đoạn cuối, thống kê vẫn tính trên toàn bộ
+      candles: data.tail, // biểu đồ chỉ cần đoạn cuối, thống kê vẫn tính trên toàn bộ
       split: { firstHalf: half(result.trades.filter((t) => t.entryTime < mid)), secondHalf: half(result.trades.filter((t) => t.entryTime >= mid)) },
       // Phí quy ra giá hiện tại, để hiện cho người dùng
       costs: { spread: costs.spreadBp * 1e-4 * price, slip: costs.slipBp * 1e-4 * price },
       ...result,
+      trades: result.trades.slice(-SHOW_TRADES),
+      equity: thin(result.equity, SHOW_POINTS),
     };
   }
+}
+
+/** Bớt điểm trên đường vốn, luôn giữ điểm đầu và điểm cuối */
+function thin<T>(list: T[], max: number): T[] {
+  if (list.length <= max) return list;
+  const step = (list.length - 1) / (max - 1);
+  return Array.from({ length: max }, (_, i) => list[Math.round(i * step)]);
 }
