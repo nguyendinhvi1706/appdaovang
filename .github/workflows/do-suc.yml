@@ -1,0 +1,41 @@
+# Tạm thời, chỉ chạy trên nhánh do-suc: đo máy chủ thật với 512 MB và 0,1 CPU
+name: do-suc
+on:
+  push:
+    branches: [do-suc]
+permissions:
+  contents: read
+jobs:
+  do:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: { POSTGRES_PASSWORD: thu, POSTGRES_DB: do_test }
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://postgres:thu@localhost:5432/do_test
+      JWT_SECRET: chi-dung-de-do-khong-phai-khoa-that
+      PORT: '3999'
+      CORS_ORIGIN: '*'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter api prisma generate
+      - run: pnpm --filter api build
+      - run: pnpm --filter api prisma migrate deploy
+      - name: Đo
+        run: |
+          NODE=$(which node)
+          sudo systemd-run --unit=apithu -p MemoryAccounting=yes -p MemoryMax=512M -p MemorySwapMax=0 -p CPUQuota=10% -p WorkingDirectory=$PWD/apps/api \
+            -E DATABASE_URL="$DATABASE_URL" -E JWT_SECRET="$JWT_SECRET" -E PORT="$PORT" -E CORS_ORIGIN="$CORS_ORIGIN" -E NODE_OPTIONS="--require $PWD/do-suc/chan.cjs" $NODE dist/main.js
+          sleep 3
+          CG=/sys/fs/cgroup$(systemctl show -p ControlGroup --value apithu); echo "$CG"; cat $CG/memory.max $CG/cpu.max
+          sudo $NODE do-suc/do.cjs "$CG" || true
+          systemctl status apithu --no-pager | head -20 || true
+          sudo journalctl -u apithu --no-pager | tail -40
