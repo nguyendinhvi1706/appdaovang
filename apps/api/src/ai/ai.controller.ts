@@ -43,6 +43,12 @@ export class AiController {
     return this.svc.chat(req.user.id, dto.messages);
   }
 
+  /** Hôm nay đã gọi AI bao nhiêu lượt, tốn bao nhiêu token, còn bao nhiêu lượt */
+  @Get('usage')
+  usage() {
+    return this.svc.usage();
+  }
+
   /** Bảng chấm điểm luận điểm theo Bài 15 giáo trình Macro → XAUUSD */
   @Get('thesis/:symbol')
   thesis(@Request() req: any, @Param('symbol') symbol: string) {

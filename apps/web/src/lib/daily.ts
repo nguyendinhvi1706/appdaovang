@@ -10,7 +10,7 @@ export type LogTrade = { d: string; side: 1 | -1; en: number; sl: number; ex: nu
 export type Prefs = { capital: number; riskPct: number; lab: boolean };
 export type Today = {
   now: number; price: number | null; bid: number | null; ask: number | null; state: DayState; bars: Bar[];
-  prev: { state: DayState; bars: Bar[] } | null; next: number | null; feedError: string | null;
+  prev: { state: DayState; bars: Bar[] } | null; next: number | null; feedError: string | null; trouble?: string | null;
   trend: { side: 1 | -1 | 0; last: number; ref: number; refDate: string } | null;
   size: { capital: number; from: 'nhap' | 'mt5' | null; riskPct: number; lot: number; loss: number; minPct: number; ready: boolean };
   prefs: Prefs;

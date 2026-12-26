@@ -2,13 +2,14 @@
 //|                                     AppDaoVang_SetupAPlus.mq5     |
 //|  Setup A+ (SMC): Liquidity Sweep -> CHOCH -> Order Block + FVG    |
 //|                                                                   |
-//|  EA NAY DE KIEM CHUNG, KHONG PHAI DE HUA HEN LOI NHUAN.           |
-//|  Hay chay Strategy Tester tren du lieu that cua chinh broker ban  |
-//|  dung, nhieu nam, roi tu quyet dinh. Neu khong co loi the thi bo. |
+//|  EA NAY DE HOC, KHONG PHAI DE KIEM LOI.                           |
+//|  Cung bo luat nay trong app da cham tren gia vang 05/2012 den     |
+//|  12/2026: 1839 lenh, lo 74R sau phi. Hay tu chay Strategy Tester  |
+//|  tren du lieu cua san ban dung de kiem lai.                       |
 //+------------------------------------------------------------------+
 #property copyright "AppDaoVang - open source"
 #property link      "https://github.com/nguyendinhvi1706/appdaovang"
-#property version   "1.00"
+#property version   "1.01"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -48,6 +49,12 @@ int      currentDay = -1;
 //+------------------------------------------------------------------+
 int OnInit()
 {
+   //--- App nay chi de nghien cuu: tu choi tai khoan that. Trong Strategy Tester thi chay binh thuong.
+   if(MQLInfoInteger(MQL_TESTER) == 0 && AccountInfoInteger(ACCOUNT_TRADE_MODE) != ACCOUNT_TRADE_MODE_DEMO)
+   {
+      Alert("EA nay chi chay tren tai khoan DEMO de kiem chung.");
+      return(INIT_FAILED);
+   }
    hATR = iATR(_Symbol, PERIOD_CURRENT, InpATRPeriod);
    if(hATR == INVALID_HANDLE)
    {

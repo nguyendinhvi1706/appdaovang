@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { keepBroken, parseJson } from '../common/keep';
 import { PrismaService } from '../prisma/prisma.service';
 import { Candle, MarketService } from '../market/market.service';
 import { TelegramService } from '../telegram/telegram.service';
@@ -11,7 +12,8 @@ import { addDays, band, CLOSE_AT, closedDay, DayState, EXPECT, judge, lotFor, MI
 type LogTrade = { d: string; side: 1 | -1; en: number; sl: number; ex: number; why: 'SL' | 'GIO'; r: number };
 type Store = { from: string; trades: LogTrade[]; skips: { d: string; why: string }[]; sent: string[] };
 
-const KEY = 'daily:usopen';
+const KEY = 'daily:usopen', BACKUP = `${KEY}:bak`;
+const isStore = (x: any): x is Store => typeof x.from === 'string' && [x.trades, x.skips, x.sent].every(Array.isArray) && x.trades.every((t: any) => typeof t?.d === 'string' && Number.isFinite(t.r));
 const SYMBOL = 'XAUUSD';
 const f2 = (x: number) => x.toFixed(2);
 const vn = (t: number) => new Date(t * 1000).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', hour12: false });
@@ -31,11 +33,13 @@ export class DailyService implements OnModuleInit {
   private bars: { data: Candle[]; okAt: number; tryAt: number } = { data: [], okAt: 0, tryAt: 0 };
   private d1: { data: Candle[]; at: number } = { data: [], at: 0 };
   private feedError: string | null = null;
+  /** Sổ lệnh vừa gặp sự cố khi đọc, để báo cho người dùng */
+  private trouble: string | null = null;
   private busy = false;
   private users: { ids: string[]; at: number } | null = null;
-  /** Tin chưa gửi được (Telegram hoặc mạng lỗi), thử lại mỗi phút cho tới khi hết hạn */
   /** Lúc bắt đầu thấy app có lệnh mà bot không có */
   private missAt = new Map<string, number>();
+  /** Tin chưa gửi được (Telegram hoặc mạng lỗi), thử lại mỗi phút cho tới khi hết hạn */
   private outbox: { id: string; text: string; until: number }[] = [];
 
   constructor(
@@ -48,16 +52,39 @@ export class DailyService implements OnModuleInit {
     setInterval(() => this.tick().catch((e) => this.log.warn(e?.message ?? e)), 60_000);
   }
 
-  private async load(): Promise<Store> {
-    if (this.store) return this.store;
-    const row = await this.prisma.appSetting.findUnique({ where: { key: KEY } });
-    if (row) { try { this.store = JSON.parse(row.value); } catch { this.log.error('Nhật ký daily hỏng, tạo mới'); } }
-    if (!this.store) { this.store = { from: ny(Date.now() / 1000).date, trades: [], skips: [], sent: [] }; await this.save(); }
-    return this.store!;
+  /** Sổ chính mất hoặc hỏng thì lấy bản sao. Bản hỏng được cất lại trước khi ghi đè, không bao giờ xoá mất. */
+  private load(): Promise<Store> {
+    if (this.store) return Promise.resolve(this.store);
+    return (this.opening ??= this.open().finally(() => { this.opening = null; })); // nhiều nơi cùng hỏi lúc mới khởi động thì chỉ đọc một lần
   }
-  private async save() {
-    const value = JSON.stringify(this.store);
-    await this.prisma.appSetting.upsert({ where: { key: KEY }, create: { key: KEY, value }, update: { value } });
+  private opening: Promise<Store> | null = null;
+  private async open(): Promise<Store> {
+    const main = await this.read(KEY), good = parseJson<Store>(main?.value, isStore);
+    if (good) {
+      this.store = good;
+      this.backup(good).catch((e) => this.log.warn(`Chép bản sao sổ lệnh lỗi: ${e?.message ?? e}`));
+      return good;
+    }
+    const copy = parseJson<Store>((await this.read(BACKUP))?.value, isStore);
+    if (main) await keepBroken(this.prisma, KEY, main.value);
+    if (main || copy) {
+      this.log.error(`Sổ lệnh phiên Mỹ ${main ? 'bị hỏng' : 'bị mất'}, ${copy ? `khôi phục từ bản sao (${copy.trades.length} lệnh)` : 'không có bản sao nên tạo sổ mới'}`);
+      this.trouble = copy ? 'Sổ lệnh đọc bị lỗi nên app đã khôi phục từ bản sao của lần ghi gần nhất.' : 'Sổ lệnh cũ đọc bị lỗi và không có bản sao, app bắt đầu sổ mới. Bản cũ vẫn được cất trong database.';
+    }
+    const store = copy ?? { from: ny(Date.now() / 1000).date, trades: [], skips: [], sent: [] };
+    await this.save(store);
+    return (this.store = store);
+  }
+  private read(key: string) { return this.prisma.appSetting.findUnique({ where: { key } }); }
+  /** Bản sao chỉ được dài ra. Sổ chính ít lệnh hơn bản sao là bất thường, khi đó giữ nguyên bản sao. */
+  private async backup(store: Store) {
+    const row = await this.read(BACKUP), old = parseJson<Store>(row?.value, isStore);
+    if (old && old.trades.length > store.trades.length) return this.log.error(`Sổ lệnh có ${store.trades.length} lệnh, ít hơn bản sao (${old.trades.length}). Giữ nguyên bản sao.`);
+    if (row?.value !== JSON.stringify(store)) await this.save(store, BACKUP);
+  }
+  private async save(store = this.store!, key = KEY) {
+    const value = JSON.stringify(store);
+    await this.prisma.appSetting.upsert({ where: { key }, create: { key, value }, update: { value } });
   }
 
   /** Nến 5 phút, chỉ nhận giá giao ngay (giá hợp đồng tương lai lệch hàng chục đô nên bỏ) */
@@ -134,6 +161,7 @@ export class DailyService implements OnModuleInit {
       store.skips = store.skips.slice(-400);
     } else return;
     await this.save();
+    await this.backup(store); // mỗi ngày một lần, ngay sau khi sổ chính đã ghi xong
   }
 
   // ---------- Bot phiên Mỹ trong MT5 ----------
@@ -292,7 +320,7 @@ export class DailyService implements OnModuleInit {
     const rsAll = store.trades.map((x) => x.r), j = judge(rsAll), b = band(rsAll.length);
     return {
       now, price: quote?.price ?? null, bid: (quote as any)?.bid ?? null, ask: (quote as any)?.ask ?? null,
-      state: s, bars: needBars ? this.slice(bars, s) : [], prev, next, feedError: needBars && !s.hi ? this.feedError : null,
+      state: s, bars: needBars ? this.slice(bars, s) : [], prev, next, feedError: needBars && !s.hi ? this.feedError : null, trouble: this.trouble,
       trend: trend ? { side: trend.side, last: trend.last, ref: trend.ref, refDate: trend.refDate } : null,
       size: { ...size, ready: s.risk != null }, prefs,
       bot: bot ? this.botNow(bot, now) : null,

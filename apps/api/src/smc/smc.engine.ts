@@ -23,13 +23,16 @@ export type DealingRange = { high: number; low: number; eq: number; fromTime: nu
 export function detectSwings(c: Candle[], lb = 2): Swing[] {
   const swings: Swing[] = [];
   for (let i = lb; i < c.length - lb; i++) {
-    const win = c.slice(i - lb, i + lb + 1);
-    if (c[i].high === Math.max(...win.map((x) => x.high)))
-      swings.push({ index: i, time: c[i].time, price: c[i].high, kind: 'high' });
-    if (c[i].low === Math.min(...win.map((x) => x.low)))
-      swings.push({ index: i, time: c[i].time, price: c[i].low, kind: 'low' });
+    const { time, high, low } = c[i];
+    let isHigh = true, isLow = true;
+    for (let k = i - lb; k <= i + lb && (isHigh || isLow); k++) {
+      if (c[k].high > high) isHigh = false;
+      if (c[k].low < low) isLow = false;
+    }
+    if (isHigh) swings.push({ index: i, time, price: high, kind: 'high' });
+    if (isLow) swings.push({ index: i, time, price: low, kind: 'low' });
   }
-  return swings.sort((a, b) => a.index - b.index);
+  return swings; // đã xếp theo index
 }
 
 /** BOS/CHOCH: đóng nến phá swing gần nhất. CHOCH nếu ngược trend hiện tại. */
@@ -116,21 +119,24 @@ export function detectEqualLevels(c: Candle[], swings: Swing[]): EqLevel[] {
   const atr = avgRange(c);
   const tol = atr * 0.25;
   const out: EqLevel[] = [];
+  // Giá đóng cửa cao nhất, thấp nhất từ nến i tới cuối, để biết một vùng đã bị phá chưa mà không phải dò lại
+  const n = c.length, maxClose = new Float64Array(n + 1).fill(-Infinity), minClose = new Float64Array(n + 1).fill(Infinity);
+  for (let i = n - 1; i >= 0; i--) { maxClose[i] = Math.max(maxClose[i + 1], c[i].close); minClose[i] = Math.min(minClose[i + 1], c[i].close); }
   for (const kind of ['high', 'low'] as const) {
     const pts = swings.filter((s) => s.kind === kind);
     const used = new Set<number>();
     for (let i = 0; i < pts.length; i++) {
       if (used.has(i)) continue;
       const group = [pts[i]];
-      for (let j = i + 1; j < pts.length; j++) {
-        if (!used.has(j) && Math.abs(pts[j].price - pts[i].price) <= tol && pts[j].index - pts[i].index <= 120) {
+      for (let j = i + 1; j < pts.length && pts[j].index - pts[i].index <= 120; j++) {
+        if (!used.has(j) && Math.abs(pts[j].price - pts[i].price) <= tol) {
           group.push(pts[j]); used.add(j);
         }
       }
       if (group.length >= 2) {
         const price = group.reduce((s, g) => s + g.price, 0) / group.length;
-        const lastIdx = Math.max(...group.map((g) => g.index));
-        const swept = c.slice(lastIdx + 1).some((x) => (kind === 'high' ? x.close > price + tol : x.close < price - tol));
+        const after = group[group.length - 1].index + 1;
+        const swept = kind === 'high' ? maxClose[after] > price + tol : minClose[after] < price - tol;
         if (!swept) out.push({ kind: kind === 'high' ? 'EQH' : 'EQL', price: +price.toFixed(4), times: group.map((g) => g.time) });
       }
     }

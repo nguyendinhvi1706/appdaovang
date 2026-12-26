@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { AiKind, AiMeter } from './usage';
 
 /**
  * Client gọi LLM dùng chung (chuẩn OpenAI /chat/completions — Groq, OpenRouter, Ollama...).
@@ -29,6 +30,8 @@ export class LlmError extends Error {
 }
 
 const logger = new Logger('LLM');
+/** Đếm mọi lần gọi AI của app */
+export const meter = new AiMeter();
 let workingModel: string | null = null; // model đã chạy được gần nhất (sống trong RAM)
 let lastListAt = 0;
 
@@ -55,7 +58,7 @@ function cleanContent(s: string): string {
 
 async function listModels(): Promise<string[]> {
   const { baseUrl, apiKey } = cfg();
-  const res = await fetch(`${baseUrl}/models`, { headers: { Authorization: `Bearer ${apiKey}` } }).catch(() => null);
+  const res = await fetch(`${baseUrl}/models`, { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(10_000) }).catch(() => null);
   if (!res?.ok) return [];
   const json: any = await res.json().catch(() => null);
   const ids: string[] = (json?.data ?? json?.models ?? []).map((m: any) => m.id ?? m.name).filter(Boolean);
@@ -72,7 +75,7 @@ async function pickReplacement(tried: Set<string>): Promise<string | null> {
   return pref ?? available.find((m) => !tried.has(m)) ?? null;
 }
 
-async function callOnce(model: string, messages: LlmMessage[], temperature: number, maxTokens?: number) {
+async function callOnce(kind: AiKind, model: string, messages: LlmMessage[], temperature: number, maxTokens?: number) {
   const { baseUrl, apiKey } = cfg();
   const body: Record<string, unknown> = { model, temperature, messages };
   if (maxTokens) body.max_tokens = maxTokens;
@@ -82,12 +85,14 @@ async function callOnce(model: string, messages: LlmMessage[], temperature: numb
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(90_000),
   }).catch((e) => {
+    meter.add(kind, { status: 0 });
     throw new LlmError(`không kết nối được tới ${baseUrl} (${String(e?.message ?? e)})`);
   });
   const text = await res.text().catch(() => '');
-  if (!res.ok) return { ok: false as const, status: res.status, text };
   let json: any = null;
   try { json = JSON.parse(text); } catch { /* ignore */ }
+  meter.add(kind, { status: res.status, usage: json?.usage, headers: res.headers });
+  if (!res.ok) return { ok: false as const, status: res.status, text };
   const content = json?.choices?.[0]?.message?.content;
   if (typeof content !== 'string' || !content.trim()) {
     return { ok: false as const, status: 502, text: 'AI trả về nội dung rỗng' };
@@ -97,6 +102,7 @@ async function callOnce(model: string, messages: LlmMessage[], temperature: numb
 
 /** Gọi LLM, tự đổi sang model khác nếu model hiện tại đã bị gỡ. Ném LlmError nếu thất bại hẳn. */
 export async function llmChat(
+  kind: AiKind,
   messages: LlmMessage[],
   opts: { temperature?: number; maxTokens?: number } = {},
 ): Promise<{ content: string; model: string }> {
@@ -115,7 +121,7 @@ export async function llmChat(
     if (tried.has(next)) continue;
     tried.add(next);
 
-    const r = await callOnce(next, messages, temperature, opts.maxTokens);
+    const r = await callOnce(kind, next, messages, temperature, opts.maxTokens);
     if (r.ok) {
       if (workingModel !== r.model) {
         if (r.model !== model) logger.warn(`AI_MODEL "${model}" không dùng được — đang tự dùng "${r.model}". Nên cập nhật AI_MODEL trên Render.`);

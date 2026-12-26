@@ -11,7 +11,7 @@
 //|  vung" khong co nghia la chac thang: van phai tu backtest.        |
 //+------------------------------------------------------------------+
 #property copyright "AppDaoVang - open source"
-#property version   "1.00"
+#property version   "1.01"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -59,6 +59,12 @@ bool     tradedToday = false;
 //+------------------------------------------------------------------+
 int OnInit()
 {
+   //--- App nay chi de nghien cuu: tu choi tai khoan that. Trong Strategy Tester thi chay binh thuong.
+   if(MQLInfoInteger(MQL_TESTER) == 0 && AccountInfoInteger(ACCOUNT_TRADE_MODE) != ACCOUNT_TRADE_MODE_DEMO)
+   {
+      Alert("EA nay chi chay tren tai khoan DEMO de kiem chung.");
+      return(INIT_FAILED);
+   }
    hATR = iATR(_Symbol, PERIOD_CURRENT, InpATRPeriod);
    if(hATR == INVALID_HANDLE) return(INIT_FAILED);
    trade.SetExpertMagicNumber(InpMagic);

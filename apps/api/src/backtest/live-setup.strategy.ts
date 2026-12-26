@@ -1,7 +1,5 @@
 import { Candle } from '../market/market.service';
-import {
-  dealingRange, detectEqualLevels, detectFVG, detectOrderBlocks, detectStructure, detectSwings, Swing, Zone,
-} from '../smc/smc.engine';
+import { dealingRange, detectEqualLevels, detectStructure, detectSwings, Swing } from '../smc/smc.engine';
 
 /**
  * Mô phỏng CHÍNH XÁC logic vào lệnh của tính năng "Setup lệnh" (AiService.createSetup) để chạy
@@ -24,12 +22,11 @@ export type LiveSetup = { direction: 'BUY' | 'SELL'; entry: number; sl: number; 
 // ---------- Chỉ báo cục bộ (bản backtest, không phụ thuộc AiService) ----------
 function atrOf(c: Candle[], period = 14): number | null {
   if (c.length < period + 1) return null;
-  const trs: number[] = [];
-  for (let i = 1; i < c.length; i++) {
-    trs.push(Math.max(c[i].high - c[i].low, Math.abs(c[i].high - c[i - 1].close), Math.abs(c[i].low - c[i - 1].close)));
+  let sum = 0;
+  for (let i = c.length - period; i < c.length; i++) {
+    sum += Math.max(c[i].high - c[i].low, Math.abs(c[i].high - c[i - 1].close), Math.abs(c[i].low - c[i - 1].close));
   }
-  const use = trs.slice(-period);
-  return use.reduce((a, b) => a + b, 0) / use.length;
+  return sum / period;
 }
 
 function emaOf(values: number[], period: number): number | null {
@@ -44,31 +41,12 @@ function emaOf(values: number[], period: number): number | null {
 function aggregateBy(c: Candle[], factor: number): Candle[] {
   const out: Candle[] = [];
   for (let i = 0; i < c.length; i += factor) {
-    const g = c.slice(i, i + factor);
-    if (!g.length) break;
-    out.push({
-      time: g[0].time,
-      open: g[0].open,
-      high: Math.max(...g.map((x) => x.high)),
-      low: Math.min(...g.map((x) => x.low)),
-      close: g[g.length - 1].close,
-    });
+    const end = Math.min(i + factor, c.length);
+    let { high, low } = c[i];
+    for (let k = i + 1; k < end; k++) { if (c[k].high > high) high = c[k].high; if (c[k].low < low) low = c[k].low; }
+    out.push({ time: c[i].time, open: c[i].open, high, low, close: c[end - 1].close });
   }
   return out;
-}
-
-/** Sóng 3 điểm 0→A→B cho SK System — giữ nguyên quy tắc của bản live */
-function pickWave(swings: Swing[], wantKind: 'high' | 'low'): { s0: Swing; sA: Swing; sB: Swing } | null {
-  let iB = -1;
-  for (let i = swings.length - 1; i >= 0; i--) { if (swings[i].kind === wantKind) { iB = i; break; } }
-  if (iB < 0) return null;
-  let iA = -1;
-  for (let i = iB - 1; i >= 0; i--) { if (swings[i].kind !== wantKind) { iA = i; break; } }
-  if (iA < 0) return null;
-  let i0 = -1;
-  for (let i = iA - 1; i >= 0; i--) { if (swings[i].kind === wantKind) { i0 = i; break; } }
-  if (i0 < 0) return null;
-  return { s0: swings[i0], sA: swings[iA], sB: swings[iB] };
 }
 
 /** Nới SL ra tối thiểu — bản sao quy tắc chống "SL nằm trong biên độ nhiễu" của bản live */
@@ -129,18 +107,14 @@ function findFreshFvg(
 function previousDayLevels(c: Candle[]): { pdh: number; pdl: number } | null {
   const dayOf = (t: number) => Math.floor(t / 86400);
   const today = dayOf(c[c.length - 1].time);
-  const prev = c.filter((x) => dayOf(x.time) === today - 1);
-  if (prev.length < 4) {
-    // Cuối tuần / ngày nghỉ: lùi thêm tối đa 4 ngày để tìm ngày giao dịch gần nhất
-    for (let back = 2; back <= 5; back++) {
-      const alt = c.filter((x) => dayOf(x.time) === today - back);
-      if (alt.length >= 4) {
-        return { pdh: Math.max(...alt.map((x) => x.high)), pdl: Math.min(...alt.map((x) => x.low)) };
-      }
-    }
-    return null;
+  // Cuối tuần, ngày nghỉ: lùi tối đa 5 ngày để tìm ngày giao dịch gần nhất (đủ 4 nến)
+  for (let back = 1, i = c.length - 1; back <= 5; back++) {
+    let n = 0, pdh = -Infinity, pdl = Infinity;
+    while (i >= 0 && dayOf(c[i].time) > today - back) i--;
+    for (; i >= 0 && dayOf(c[i].time) === today - back; i--) { n++; pdh = Math.max(pdh, c[i].high); pdl = Math.min(pdl, c[i].low); }
+    if (n >= 4) return { pdh, pdl };
   }
-  return { pdh: Math.max(...prev.map((x) => x.high)), pdl: Math.min(...prev.map((x) => x.low)) };
+  return null;
 }
 
 /**

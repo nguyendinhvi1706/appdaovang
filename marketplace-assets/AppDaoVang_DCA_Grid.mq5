@@ -12,7 +12,7 @@
 //|  EA nay BAT BUOC co cat lo toan ro. Khong co che do nhan vo han.  |
 //+------------------------------------------------------------------+
 #property copyright "AppDaoVang - open source"
-#property version   "1.00"
+#property version   "1.01"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -55,6 +55,12 @@ datetime lastBarTime = 0;
 //+------------------------------------------------------------------+
 int OnInit()
 {
+   //--- App nay chi de nghien cuu: tu choi tai khoan that. Trong Strategy Tester thi chay binh thuong.
+   if(MQLInfoInteger(MQL_TESTER) == 0 && AccountInfoInteger(ACCOUNT_TRADE_MODE) != ACCOUNT_TRADE_MODE_DEMO)
+   {
+      Alert("EA nay chi chay tren tai khoan DEMO de kiem chung.");
+      return(INIT_FAILED);
+   }
    hRSI = iRSI(_Symbol, PERIOD_CURRENT, InpRsiPeriod, PRICE_CLOSE);
    if(hRSI == INVALID_HANDLE) return(INIT_FAILED);
 

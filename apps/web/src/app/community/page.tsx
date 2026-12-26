@@ -108,7 +108,7 @@ export default function CommunityPage() {
       )}
 
       <div className="flex items-center gap-2 flex-wrap mb-4">
-        <div className="flex rounded-lg border border-border overflow-hidden">
+        <div className="flex flex-wrap rounded-lg border border-border overflow-hidden">
           {TYPES.map(([v, l]) => (
             <button key={v} onClick={() => setType(v)}
               className={`px-3 py-1.5 text-sm ${type === v ? 'bg-accent text-black font-semibold' : 'hover:bg-panel'}`}>

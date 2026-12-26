@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { randomBytes } from 'crypto';
+import { TESTED } from '../ai/tested';
 import { PrismaService } from '../prisma/prisma.service';
 
 /**
@@ -106,7 +107,7 @@ export class TelegramService implements OnModuleInit {
   }
 
   private async fetchUpdates(token: string, offset: number): Promise<any[]> {
-    const res = await fetch(`https://api.telegram.org/bot${token}/getUpdates?offset=${offset}&timeout=0`);
+    const res = await fetch(`https://api.telegram.org/bot${token}/getUpdates?offset=${offset}&timeout=0`, { signal: AbortSignal.timeout(10_000) });
     const data: any = await res.json();
     return data?.ok ? data.result : [];
   }
@@ -190,9 +191,9 @@ export class TelegramService implements OnModuleInit {
     const dirIcon = setup.direction === 'BUY' ? '🟢 BUY' : '🔴 SELL';
     const methodLabel = setup.source === 'ASIA' ? '🌏 Mua giờ châu Á theo xu hướng 20 phiên — ĐÃ VÀO theo giá thị trường, tự đóng lúc 14h VN'
       : setup.source === 'THESIS' ? 'Luận điểm Bài 15 (quét thanh khoản + CHoCH đã xác nhận) — chờ giá hồi về entry'
-      : setup.source.startsWith('SK') ? 'SK System (Fibonacci)'
-      : setup.source.startsWith('ICT') ? 'ICT (quét thanh khoản + Killzone) ⚠️ chưa kiểm chứng backtest'
-      : setup.source.startsWith('SMC') ? 'SMC (Order Block/FVG)' : setup.source;
+      : setup.source.startsWith('SK') ? `SK System (Fibonacci). ⚠️ ${TESTED.SK}`
+      : setup.source.startsWith('ICT') ? `ICT (quét thanh khoản + Killzone). ⚠️ ${TESTED.ICT}`
+      : setup.source.startsWith('SMC') ? `SMC (Order Block/FVG). ⚠️ ${TESTED.SMC}` : setup.source;
     const reasonShort = this.esc(setup.reasoning).slice(0, 400);
     const text =
       `🆕 <b>SETUP MỚI — ${this.esc(setup.symbol)}</b>\n` +

@@ -1,6 +1,7 @@
 import { Candle } from '../market/market.service';
 import { detectStructure, detectSwings } from '../smc/smc.engine';
 import { detectCyclicalExtremes, fisherTransform } from '../ai/indicators';
+import { Costs, costInR } from './costs';
 import { decideIctSetup, decideLiveSetup } from './live-setup.strategy';
 
 export type StrategyId =
@@ -23,6 +24,7 @@ export type BacktestConfig = {
   fisherThreshold: number;
   grid369Unit: number;     // Lưới 369: chu kỳ lặp lại (đơn vị giá, VD 100 cho XAUUSD theo đúng tài liệu gốc)
   grid369Anchor: number;   // Lưới 369: pha dịch lưới
+  costs?: Costs;           // spread và trượt giá, bỏ trống = không trừ phí
 };
 
 export type Trade = {
@@ -30,25 +32,33 @@ export type Trade = {
   entryTime: number; entryPrice: number;
   exitTime: number; exitPrice: number;
   sl: number; tp: number;
-  r: number;      // kết quả theo R
-  pnl: number;    // USD
+  r: number;      // kết quả theo R, đã trừ phí
+  cost: number;   // phí của lệnh, theo R
+  pnl: number;    // USD, đã trừ phí
   reason: 'TP' | 'SL' | 'END';
+};
+
+export type BacktestStats = {
+  totalTrades: number; wins: number; losses: number;
+  winRate: number; netProfit: number; finalBalance: number;
+  profitFactor: number | null; expectancyR: number; expectancyUsd: number;
+  maxDrawdownPct: number; maxLoseStreak: number;
+  avgWinUsd: number; avgLossUsd: number;
+  /** Độ lệch chuẩn của kết quả R từng lệnh — cần để tính khoảng tin cậy ĐÚNG. Không thể ước
+   *  lượng bằng cách giả định "thắng = 2R" vì TP thực tế trải từ 1.5R đến 5R. */
+  stdDevR: number;
 };
 
 export type BacktestResult = {
   trades: Trade[];
   equity: { time: number; value: number }[];
-  stats: {
-    totalTrades: number; wins: number; losses: number;
-    winRate: number; netProfit: number; finalBalance: number;
-    profitFactor: number | null; expectancyR: number; expectancyUsd: number;
-    maxDrawdownPct: number; maxLoseStreak: number;
-    avgWinUsd: number; avgLossUsd: number;
-    /** Độ lệch chuẩn của kết quả R từng lệnh — cần để tính khoảng tin cậy ĐÚNG. Không thể ước
-     *  lượng bằng cách giả định "thắng = 2R" vì TP thực tế trải từ 1.5R đến 5R. */
-    stdDevR: number;
-  };
+  stats: BacktestStats;
+  /** Cùng những lệnh đó nếu không mất phí, để thấy phí ăn bao nhiêu */
+  gross: BacktestStats;
 };
+
+/** Báo tiến độ: đã xong bao nhiêu trên tổng số */
+export type Tick = (done: number, total: number) => void;
 
 // ---------- Chỉ báo dạng chuỗi ----------
 function emaSeries(closes: number[], period: number): (number | null)[] {
@@ -173,64 +183,94 @@ function buildSignals(c: Candle[], cfg: BacktestConfig): ('buy' | 'sell' | null)
   return signals;
 }
 
+// ---------- Sổ lệnh ----------
+type Pos = { direction: 'BUY' | 'SELL'; entryTime: number; entry: number; sl: number; tp: number; riskAmt: number; rawRisk: number };
+type Row = { r: number; pnl: number };
+
+/** Ghi lệnh và vốn theo hai cách cùng lúc: có phí và không phí. Phí trừ vào kết quả, không làm đổi lệnh nào được vào. */
+class Book {
+  balance: number;
+  private raw: number; // vốn nếu không mất phí
+  private trades: Trade[] = [];
+  private net: Row[] = [];
+  private gross: Row[] = [];
+  private equity: { time: number; value: number }[];
+  private rawEquity: number[];
+
+  /** entrySlips: 1 khi vào lệnh theo giá thị trường (có trượt giá), 0 khi vào bằng lệnh chờ giới hạn */
+  constructor(private cfg: BacktestConfig, start: number, private entrySlips: 0 | 1) {
+    this.balance = this.raw = cfg.initialBalance;
+    this.equity = [{ time: start, value: this.balance }];
+    this.rawEquity = [this.raw];
+  }
+
+  open(p: Omit<Pos, 'riskAmt' | 'rawRisk'>): Pos {
+    const risk = (b: number) => +(b * this.cfg.riskPercent / 100).toFixed(2);
+    return { ...p, riskAmt: risk(this.balance), rawRisk: risk(this.raw) };
+  }
+
+  close(pos: Pos, time: number, exitPrice: number, reason: Trade['reason']) {
+    const slDist = Math.abs(pos.entry - pos.sl);
+    const move = pos.direction === 'BUY' ? exitPrice - pos.entry : pos.entry - exitPrice;
+    const raw = slDist > 0 ? move / slDist : 0;
+    const cost = costInR(this.cfg.costs, pos.entry, slDist, this.entrySlips + (reason === 'TP' ? 0 : 1)), r = raw - cost;
+    const pnl = +(r * pos.riskAmt).toFixed(2), rawPnl = +(raw * pos.rawRisk).toFixed(2);
+    this.balance = +(this.balance + pnl).toFixed(2);
+    this.raw = +(this.raw + rawPnl).toFixed(2);
+    this.net.push({ r, pnl });
+    this.gross.push({ r: raw, pnl: rawPnl });
+    this.trades.push({
+      direction: pos.direction, entryTime: pos.entryTime, entryPrice: +pos.entry.toFixed(4),
+      exitTime: time, exitPrice: +exitPrice.toFixed(4),
+      sl: +pos.sl.toFixed(4), tp: +pos.tp.toFixed(4),
+      r: +r.toFixed(3), cost: +cost.toFixed(3), pnl, reason,
+    });
+    this.equity.push({ time, value: this.balance });
+    this.rawEquity.push(this.raw);
+  }
+
+  result(): BacktestResult {
+    return {
+      trades: this.trades, equity: this.equity,
+      stats: statsOf(this.net, this.equity.map((e) => e.value)), gross: statsOf(this.gross, this.rawEquity),
+    };
+  }
+}
+
+/** Nến này có đóng lệnh không. Kiểm SL trước rồi mới TP: cùng một nến chạm cả hai thì tính thua. */
+function exitOf(pos: Pos, bar: Candle): { price: number; reason: 'SL' | 'TP' } | null {
+  const buy = pos.direction === 'BUY';
+  if (buy ? bar.low <= pos.sl : bar.high >= pos.sl) return { price: pos.sl, reason: 'SL' };
+  if (buy ? bar.high >= pos.tp : bar.low <= pos.tp) return { price: pos.tp, reason: 'TP' };
+  return null;
+}
+
 // ---------- Mô phỏng ----------
-export function runBacktest(c: Candle[], cfg: BacktestConfig): BacktestResult {
+export function runBacktest(c: Candle[], cfg: BacktestConfig, tick?: Tick): BacktestResult {
   if (cfg.strategy === 'live_smc' || cfg.strategy === 'live_sk' || cfg.strategy === 'live_ict') {
-    return runLiveSetupBacktest(c, cfg);
+    return runLiveSetupBacktest(c, cfg, tick);
   }
   const signals = buildSignals(c, cfg);
   const atr = atrSeries(c, cfg.atrPeriod);
-
-  let balance = cfg.initialBalance;
-  const trades: Trade[] = [];
-  const equity: { time: number; value: number }[] = [{ time: c[0].time, value: balance }];
-
-  type Pos = { direction: 'BUY' | 'SELL'; entryTime: number; entry: number; sl: number; tp: number; riskAmt: number };
+  const book = new Book(cfg, c[0].time, 1);
   let pos: Pos | null = null;
 
-  const close = (i: number, exitPrice: number, reason: Trade['reason']) => {
-    if (!pos) return;
-    const slDist = Math.abs(pos.entry - pos.sl);
-    const move = pos.direction === 'BUY' ? exitPrice - pos.entry : pos.entry - exitPrice;
-    const r = slDist > 0 ? move / slDist : 0;
-    const pnl = +(r * pos.riskAmt).toFixed(2);
-    balance = +(balance + pnl).toFixed(2);
-    trades.push({
-      direction: pos.direction, entryTime: pos.entryTime, entryPrice: +pos.entry.toFixed(4),
-      exitTime: c[i].time, exitPrice: +exitPrice.toFixed(4),
-      sl: +pos.sl.toFixed(4), tp: +pos.tp.toFixed(4),
-      r: +r.toFixed(2), pnl, reason,
-    });
-    equity.push({ time: c[i].time, value: balance });
-    pos = null;
-  };
-
   for (let i = 0; i < c.length; i++) {
-    if (pos) {
-      // Kiểm tra SL trước (bảo thủ) rồi mới TP
-      if (pos.direction === 'BUY') {
-        if (c[i].low <= pos.sl) { close(i, pos.sl, 'SL'); }
-        else if (c[i].high >= pos.tp) { close(i, pos.tp, 'TP'); }
-      } else {
-        if (c[i].high >= pos.sl) { close(i, pos.sl, 'SL'); }
-        else if (c[i].low <= pos.tp) { close(i, pos.tp, 'TP'); }
-      }
-    }
-    if (!pos && signals[i] && i + 1 < c.length && atr[i] != null && balance > 0) {
+    const out = pos && exitOf(pos, c[i]);
+    if (out) { book.close(pos!, c[i].time, out.price, out.reason); pos = null; }
+    if (!pos && signals[i] && i + 1 < c.length && atr[i] != null && book.balance > 0) {
       const dir = signals[i] === 'buy' ? 'BUY' : 'SELL';
       const entry = c[i + 1].open;
       const slDist = atr[i]! * cfg.slAtrMult;
-      const sl = dir === 'BUY' ? entry - slDist : entry + slDist;
-      const tp = dir === 'BUY' ? entry + slDist * cfg.rr : entry - slDist * cfg.rr;
-      pos = {
-        direction: dir, entryTime: c[i + 1].time, entry, sl, tp,
-        riskAmt: +(balance * cfg.riskPercent / 100).toFixed(2),
-      };
+      pos = book.open({
+        direction: dir, entryTime: c[i + 1].time, entry,
+        sl: dir === 'BUY' ? entry - slDist : entry + slDist,
+        tp: dir === 'BUY' ? entry + slDist * cfg.rr : entry - slDist * cfg.rr,
+      });
     }
   }
-  if (pos) close(c.length - 1, c[c.length - 1].close, 'END');
-
-  return summarize(trades, equity, cfg);
+  if (pos) book.close(pos, c[c.length - 1].time, c[c.length - 1].close, 'END');
+  return book.result();
 }
 
 /**
@@ -238,7 +278,7 @@ export function runBacktest(c: Candle[], cfg: BacktestConfig): BacktestResult {
  * entry/SL/TP do chính thuật toán live quyết định (không phải ATR × hệ số), và lệnh là LỆNH CHỜ:
  * chỉ khớp khi giá quay lại chạm entry, hết hạn thì huỷ — đúng như cách app đang chạy thật.
  */
-function runLiveSetupBacktest(c: Candle[], cfg: BacktestConfig): BacktestResult {
+function runLiveSetupBacktest(c: Candle[], cfg: BacktestConfig, tick?: Tick): BacktestResult {
   const method: 'SMC' | 'SK' | 'ICT' =
     cfg.strategy === 'live_sk' ? 'SK' : cfg.strategy === 'live_ict' ? 'ICT' : 'SMC';
   const decide = (win: Candle[]) =>
@@ -251,54 +291,24 @@ function runLiveSetupBacktest(c: Candle[], cfg: BacktestConfig): BacktestResult 
   const WARMUP = cfg.strategy === 'live_sk' ? 120 : 400; // đủ nến để dựng khung lớn + EMA50
   const PENDING_BARS = 96; // lệnh chờ quá 96 nến (~1 ngày trên M15) mà chưa khớp thì huỷ
 
-  let balance = cfg.initialBalance;
-  const trades: Trade[] = [];
-  const equity: { time: number; value: number }[] = [{ time: c[0].time, value: balance }];
-
   type Pending = { direction: 'BUY' | 'SELL'; entry: number; sl: number; tp: number; expireAt: number };
-  type Pos = { direction: 'BUY' | 'SELL'; entryTime: number; entry: number; sl: number; tp: number; riskAmt: number };
+  const book = new Book(cfg, c[0].time, 0);
   let pending: Pending | null = null;
   let pos: Pos | null = null;
 
-  const closePos = (i: number, exitPrice: number, reason: Trade['reason']) => {
-    if (!pos) return;
-    const slDist = Math.abs(pos.entry - pos.sl);
-    const move = pos.direction === 'BUY' ? exitPrice - pos.entry : pos.entry - exitPrice;
-    const r = slDist > 0 ? move / slDist : 0;
-    const pnl = +(r * pos.riskAmt).toFixed(2);
-    balance = +(balance + pnl).toFixed(2);
-    trades.push({
-      direction: pos.direction, entryTime: pos.entryTime, entryPrice: +pos.entry.toFixed(4),
-      exitTime: c[i].time, exitPrice: +exitPrice.toFixed(4),
-      sl: +pos.sl.toFixed(4), tp: +pos.tp.toFixed(4),
-      r: +r.toFixed(2), pnl, reason,
-    });
-    equity.push({ time: c[i].time, value: balance });
-    pos = null;
-  };
-
   for (let i = WARMUP; i < c.length; i++) {
     const bar = c[i];
+    if (tick && i % 100 === 0) tick(i - WARMUP, c.length - WARMUP);
 
     // 1) Lệnh đang chạy: kiểm tra SL trước rồi TP (bảo thủ — giống bản live)
-    if (pos) {
-      if (pos.direction === 'BUY') {
-        if (bar.low <= pos.sl) closePos(i, pos.sl, 'SL');
-        else if (bar.high >= pos.tp) closePos(i, pos.tp, 'TP');
-      } else {
-        if (bar.high >= pos.sl) closePos(i, pos.sl, 'SL');
-        else if (bar.low <= pos.tp) closePos(i, pos.tp, 'TP');
-      }
-    }
+    const out = pos && exitOf(pos, bar);
+    if (out) { book.close(pos!, bar.time, out.price, out.reason); pos = null; }
 
     // 2) Lệnh chờ: khớp khi giá chạm entry, hết hạn thì huỷ
     if (!pos && pending) {
       if (bar.low <= pending.entry && pending.entry <= bar.high) {
-        pos = {
-          direction: pending.direction, entryTime: bar.time, entry: pending.entry,
-          sl: pending.sl, tp: pending.tp,
-          riskAmt: +(balance * cfg.riskPercent / 100).toFixed(2),
-        };
+        const { expireAt, ...p } = pending;
+        pos = book.open({ ...p, entryTime: bar.time });
         pending = null;
       } else if (i >= pending.expireAt) {
         pending = null;
@@ -306,7 +316,7 @@ function runLiveSetupBacktest(c: Candle[], cfg: BacktestConfig): BacktestResult 
     }
 
     // 3) Rảnh tay (không lệnh chạy, không lệnh chờ) → tìm setup mới trên đúng dữ liệu ĐÃ ĐÓNG
-    if (!pos && !pending && balance > 0) {
+    if (!pos && !pending && book.balance > 0) {
       const setup = decide(c.slice(Math.max(0, i - WINDOW + 1), i + 1));
       if (setup) {
         pending = {
@@ -316,51 +326,42 @@ function runLiveSetupBacktest(c: Candle[], cfg: BacktestConfig): BacktestResult 
       }
     }
   }
-  if (pos) closePos(c.length - 1, c[c.length - 1].close, 'END');
-
-  return summarize(trades, equity, cfg);
+  if (pos) book.close(pos, c[c.length - 1].time, c[c.length - 1].close, 'END');
+  return book.result();
 }
 
-function summarize(trades: Trade[], equity: { time: number; value: number }[], cfg: BacktestConfig): BacktestResult {
-  const balance = equity.length ? equity[equity.length - 1].value : cfg.initialBalance;
-  const wins = trades.filter((t) => t.pnl > 0);
-  const losses = trades.filter((t) => t.pnl <= 0);
+/** curve: vốn sau từng lệnh, phần tử đầu là vốn ban đầu */
+function statsOf(rows: Row[], curve: number[]): BacktestStats {
+  const start = curve[0], balance = curve[curve.length - 1], n = rows.length;
+  const wins = rows.filter((t) => t.pnl > 0);
+  const losses = rows.filter((t) => t.pnl <= 0);
   const grossProfit = wins.reduce((s, t) => s + t.pnl, 0);
   const grossLoss = Math.abs(losses.reduce((s, t) => s + t.pnl, 0));
-  let peak = cfg.initialBalance, maxDD = 0;
-  for (const e of equity) {
-    peak = Math.max(peak, e.value);
-    maxDD = Math.max(maxDD, (peak - e.value) / peak);
+  let peak = start, maxDD = 0;
+  for (const v of curve) {
+    peak = Math.max(peak, v);
+    maxDD = Math.max(maxDD, (peak - v) / peak);
   }
   let streak = 0, maxStreak = 0;
-  for (const t of trades) {
+  for (const t of rows) {
     streak = t.pnl <= 0 ? streak + 1 : 0;
     maxStreak = Math.max(maxStreak, streak);
   }
-
+  const mean = n ? rows.reduce((s, t) => s + t.r, 0) / n : 0;
   return {
-    trades,
-    equity,
-    stats: {
-      totalTrades: trades.length,
-      wins: wins.length,
-      losses: losses.length,
-      winRate: trades.length ? +((wins.length / trades.length) * 100).toFixed(1) : 0,
-      netProfit: +(balance - cfg.initialBalance).toFixed(2),
-      finalBalance: balance,
-      profitFactor: grossLoss > 0 ? +(grossProfit / grossLoss).toFixed(2) : null,
-      expectancyR: trades.length ? +(trades.reduce((s, t) => s + t.r, 0) / trades.length).toFixed(2) : 0,
-      expectancyUsd: trades.length ? +(trades.reduce((s, t) => s + t.pnl, 0) / trades.length).toFixed(2) : 0,
-      maxDrawdownPct: +(maxDD * 100).toFixed(1),
-      maxLoseStreak: maxStreak,
-      avgWinUsd: wins.length ? +(grossProfit / wins.length).toFixed(2) : 0,
-      avgLossUsd: losses.length ? +(grossLoss / losses.length).toFixed(2) : 0,
-      stdDevR: (() => {
-        if (trades.length < 2) return 0;
-        const m = trades.reduce((s, t) => s + t.r, 0) / trades.length;
-        const v = trades.reduce((s, t) => s + (t.r - m) ** 2, 0) / (trades.length - 1);
-        return +Math.sqrt(v).toFixed(3);
-      })(),
-    },
+    totalTrades: n,
+    wins: wins.length,
+    losses: losses.length,
+    winRate: n ? +((wins.length / n) * 100).toFixed(1) : 0,
+    netProfit: +(balance - start).toFixed(2),
+    finalBalance: balance,
+    profitFactor: grossLoss > 0 ? +(grossProfit / grossLoss).toFixed(2) : null,
+    expectancyR: +mean.toFixed(3),
+    expectancyUsd: n ? +(rows.reduce((s, t) => s + t.pnl, 0) / n).toFixed(2) : 0,
+    maxDrawdownPct: +(maxDD * 100).toFixed(1),
+    maxLoseStreak: maxStreak,
+    avgWinUsd: wins.length ? +(grossProfit / wins.length).toFixed(2) : 0,
+    avgLossUsd: losses.length ? +(grossLoss / losses.length).toFixed(2) : 0,
+    stdDevR: n > 1 ? +Math.sqrt(rows.reduce((s, t) => s + (t.r - mean) ** 2, 0) / (n - 1)).toFixed(3) : 0,
   };
 }

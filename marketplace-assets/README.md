@@ -4,7 +4,7 @@ Các file trong thư mục này để đăng lên mục **Marketplace** của Ap
 
 ## Quan điểm
 
-Không file nào ở đây được quảng cáo là "có lợi nhuận". Mục đích duy nhất: đưa công cụ để mỗi người **tự chạy Strategy Tester trên dữ liệu của chính broker mình dùng**, rồi tự quyết định. Thấy có lợi thế thì dùng, không thì bỏ.
+Không file nào ở đây được quảng cáo là "có lợi nhuận". Mục đích duy nhất: đưa công cụ để mỗi người **tự chạy Strategy Tester trên dữ liệu của chính broker mình dùng**. Mọi EA đặt lệnh trong thư mục này đều **từ chối tài khoản thật**, chỉ chạy trên tài khoản demo và trong Strategy Tester.
 
 Lý do làm vậy: chính dự án này đã kiểm chứng khách quan bốn phương pháp phổ biến (Lưới 369, SMC, SK System, ICT) và **không phương pháp nào chứng minh được lợi thế thống kê** trên XAUUSD khung ngắn. Quảng cáo lợi nhuận mà không có bằng chứng là điều dự án này được xây ra để chống lại.
 
@@ -41,9 +41,11 @@ EA triển khai **Setup A+ (SMC)** theo đúng chuỗi: Liquidity Sweep → CHOC
 2. Mở **MetaEditor** → mở file → bấm **Compile** (F7)
 3. Quay lại MT5, kéo EA vào chart
 
-### Bắt buộc trước khi dùng tiền thật
+### Kết quả kiểm định
 
-Chạy **Strategy Tester** trên nhiều năm dữ liệu, chất lượng "Every tick based on real ticks", đúng cặp tiền và đúng broker bạn định dùng. Rồi nhìn:
+Cùng bộ luật này trong app đã chấm trên giá vàng từ 05/2012 đến 12/2026: **1.839 lệnh, lỗ 74R sau phí**. Vì vậy EA chỉ để học và tự kiểm lại, và **chỉ chạy trên tài khoản demo**.
+
+Muốn tự kiểm, chạy **Strategy Tester** trên nhiều năm dữ liệu, chất lượng "Every tick based on real ticks", đúng cặp tiền và đúng broker bạn dùng. Rồi nhìn:
 
 - **Profit Factor** và **Expectancy**, không phải chỉ Win Rate
 - **Số lệnh** — dưới 100 lệnh thì mọi kết luận đều vô nghĩa về mặt thống kê
@@ -52,7 +54,6 @@ Chạy **Strategy Tester** trên nhiều năm dữ liệu, chất lượng "Ever
 
 ### Cảnh báo
 
-- EA chưa được kiểm chứng có lợi thế. Tác giả **không** khẳng định nó sinh lời.
 - Code chưa được biên dịch thử trong môi trường tạo ra nó — hãy compile và test kỹ.
 - Giao dịch có đòn bẩy có thể mất toàn bộ vốn.
 - Đây không phải lời khuyên đầu tư.

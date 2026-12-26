@@ -1,61 +1,29 @@
-import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { parseJson } from '../common/keep';
 import { PrismaService } from '../prisma/prisma.service';
 import { MarketService } from '../market/market.service';
 import { TelegramService } from '../telegram/telegram.service';
 import { atr, Candle, ema, rsi, swingLevels } from './indicators';
-import { llmChat, LlmError, LlmMessage } from './llm';
+import { llmChat, LlmError, LlmMessage, currentModel, meter } from './llm';
+import { AiKind } from './usage';
+import { TESTED } from './tested';
 import { buildFacts, Facts, factsToText, validateReply } from './analysis';
 import { buildThesis, NonRateForce, Thesis, thesisToText } from './thesis';
-import { aggregate, BtResult, evaluateOutcome, runThesisBacktest, runSetupBacktest } from './thesis-backtest';
+import { aggregate, BtResult, evaluateOutcome } from './thesis-backtest';
+import { ComputeService } from '../compute/compute.service';
+import { pack } from '../compute/pack';
 import { SeriesPoint } from '../market/macro.service';
 import { PrefsService } from '../daily/prefs.service';
 import { DailyService } from '../daily/daily.service';
 import { Mt5LiveService } from '../mt5-live/mt5-live.service';
 import { accountText, CHAT_PROMPT, checkClaims, checkSide, classify, dropScenarios, EVIDENCE_FULL, EVIDENCE_SHORT, followUps, lotsIn, newsText, numbersIn, todayText, Topic, wantsScenario } from './chat-context';
 import { MacroService } from '../market/macro.service';
-import { detectStructure, detectSwings, Swing } from '../smc/smc.engine';
+import { detectStructure, detectSwings } from '../smc/smc.engine';
 // Dùng chung hàm với Backtest — bảo đảm logic chạy thật ĐÚNG BẰNG logic đã được đo lường
 import { decideLiveSetup, diagnoseIct, diagnoseSmc } from '../backtest/live-setup.strategy';
 
 export type ChatMessage = { role: 'user' | 'assistant'; content: string };
-
-/** Tìm sóng 3 điểm gần nhất 0→A→B theo đúng loại điểm B mong muốn (dùng cho SK System: Fibonacci
- *  Retracement/Extension). B là swing gần hiện tại nhất đúng loại (điểm hồi), A là swing xen kẽ
- *  ngay trước B (đỉnh/đáy sóng dẫn đường), 0 là swing cùng loại B ngay trước A (điểm bắt đầu sóng). */
-/** Nới Stop Loss ra xa nếu khoảng cách tới entry nhỏ hơn mức tối thiểu an toàn.
- *  Lý do: SL tính thuần theo cấu trúc (rìa Order Block, mốc Fibonacci 0.786) có thể chỉ cách entry
- *  1-5$ trên XAUUSD — nằm HẲN TRONG biên độ nhiễu bình thường của khung M15 (ATR thường 4-8$), nên
- *  gần như chắc chắn bị quét trước khi giá kịp đi tới TP, kể cả khi hướng phân tích đúng. Đây là
- *  nguyên nhân gốc của chuỗi thua liên tiếp toàn bộ do "chạm SL". */
-function enforceMinStop(entry: number, sl: number, bull: boolean, minDist: number): number {
-  if (Math.abs(entry - sl) >= minDist) return sl;
-  return bull ? entry - minDist : entry + minDist;
-}
-
-function pickWave(swings: Swing[], wantKind: 'high' | 'low'): { s0: Swing; sA: Swing; sB: Swing } | null {
-  let iB = -1;
-  for (let i = swings.length - 1; i >= 0; i--) { if (swings[i].kind === wantKind) { iB = i; break; } }
-  if (iB < 0) return null;
-  let iA = -1;
-  for (let i = iB - 1; i >= 0; i--) { if (swings[i].kind !== wantKind) { iA = i; break; } }
-  if (iA < 0) return null;
-  let i0 = -1;
-  for (let i = iA - 1; i >= 0; i--) { if (swings[i].kind === wantKind) { i0 = i; break; } }
-  if (i0 < 0) return null;
-  return { s0: swings[i0], sA: swings[iA], sB: swings[iB] };
-}
-
-const SYSTEM_PROMPT = `Bạn là AI Trader — trợ lý phân tích thị trường của AppDaoVang, nói tiếng Việt.
-Nhiệm vụ: phân tích kỹ thuật, nhận định xu hướng, gợi ý vùng SL/TP, tính khối lượng theo rủi ro.
-Nguyên tắc:
-- CHỈ phân tích và tư vấn, KHÔNG bao giờ tự đặt lệnh.
-- BẮT BUỘC dùng đúng số liệu trong phần "DỮ LIỆU THỊ TRƯỜNG" kèm theo câu hỏi. TUYỆT ĐỐI KHÔNG dùng mức giá bạn nhớ từ trước — kiến thức của bạn đã lỗi thời. Nếu bạn nêu mức giá khác xa "Giá hiện tại" trong dữ liệu là SAI.
-- Mọi vùng hỗ trợ/kháng cự/SL/TP phải nằm gần Giá hiện tại (trong khoảng ±5%).
-- Khi tính lot size: Lot = (Số dư × Risk%) / (SL pips × giá trị pip mỗi lot). Với XAUUSD 1 pip (0.1$) = 10$/lot; cặp FX chuẩn 1 pip = 10$/lot. Ví dụ: số dư 1000$, risk 2% = 20$, SL 30 pips → Lot = 20 / (30 × 10) = 0.06 lot.
-- Luôn nhắc quản lý rủi ro, không khuyến khích giao dịch quá mức.
-- Trả lời ngắn gọn, có cấu trúc, dùng số liệu cụ thể.
-- Cuối phân tích luôn ghi: "⚠️ Đây là phân tích tham khảo, không phải lời khuyên đầu tư."`;
 
 /** Trả về lý do KHÔNG được vào lệnh theo luận điểm (null = được phép). */
 function thesisGate(t: Thesis | null, direction: 'BUY' | 'SELL' | null): string | null {
@@ -76,8 +44,10 @@ function thesisNumbers(t: Thesis): { prices: number[]; lots: number[] } {
   return { prices, lots: t.plan?.lot != null ? [t.plan.lot] : [] };
 }
 
+const USAGE_KEY = 'ai:usage';
+
 @Injectable()
-export class AiService implements OnModuleInit {
+export class AiService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AiService.name);
   /** Giá spot thật (Swissquote) lấy mẫu lượt quét gần nhất theo symbol — dùng làm điểm neo khi
    *  nguồn nến lịch sử đang là futures (GC=F) không đáng tin, để ghép 2 điểm liên tiếp thành
@@ -115,9 +85,12 @@ export class AiService implements OnModuleInit {
     private prefs: PrefsService,
     private daily: DailyService,
     private live: Mt5LiveService,
+    private compute: ComputeService,
   ) {}
 
   onModuleInit() {
+    meter.onChange = () => { this.usageTimer ??= setTimeout(() => this.saveUsage(), 10_000); };
+
     // Quét nền định kỳ để báo Telegram cả khi người dùng KHÔNG mở app (không phụ thuộc vào việc
     // họ tự bấm "Cập nhật kết quả"). Luôn bật (không gate theo env nữa) vì bot giờ cấu hình được
     // ngay trong app, có thể bật sau mà không cần restart server; nếu chưa có setup nào đang mở
@@ -378,17 +351,12 @@ export class AiService implements OnModuleInit {
     if (dxy.length < 400) throw new Error(`Chuỗi DXY chỉ có ${dxy.length} phiên (cần ≥ 400) — thử lại sau ít phút.`);
 
     step(`Chấm điểm lại từng ngày (H1 ${h1.length} nến, D1 ${d1.length}, DXY ${dxy.length} phiên)`);
-    await pause(10);
-    const result = runThesisBacktest({
-      h1, h4, d1, y2, real10, dxy,
-      onProgress: (done, total) => { this.btJob.progress = Math.round((done / total) * 100); },
-    });
+    const data = () => ({ h1: pack(h1), h4: pack(h4), d1: pack(d1), y2, real10, dxy });
+    const onProgress = (part: number) => { this.btJob.progress = Math.round(part * 100); };
+    const result = await this.compute.run('thesis', data(), { onProgress });
     step('Mô phỏng setup "Theo luận điểm" từng giờ (quét + CHoCH → entry/SL/TP)');
-    await pause(10);
-    const setups = runSetupBacktest({
-      h1, h4, d1, y2, real10, dxy,
-      onProgress: (done, total) => { this.btJob.progress = Math.round((done / total) * 100); },
-    });
+    this.btJob.progress = 0;
+    const setups = await this.compute.run('setups', data(), { onProgress });
     const value = JSON.stringify({ ...result, setups, ranAt: new Date().toISOString(), data: { h1: h1.length, h4: h4.length, d1: d1.length, y2: y2.length, real10: real10.length, dxy: dxy.length } });
     await this.prisma.appSetting.upsert({ where: { key: 'thesis-backtest:result' }, create: { key: 'thesis-backtest:result', value }, update: { value } });
     this.btJob = { ...this.btJob, status: 'done', step: 'Xong', progress: 100, finishedAt: new Date().toISOString() };
@@ -573,7 +541,7 @@ export class AiService implements OnModuleInit {
     const history = messages.slice(-7, -1).map((m) => ({ role: m.role, content: m.role === 'assistant' ? m.content.slice(0, 500) : m.content }));
     const final = { role: 'user' as const, content: `DỮ LIỆU DO HỆ THỐNG CUNG CẤP (lúc ${new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })} giờ Việt Nam)\n\n${blocks}\n\n---\nCâu hỏi: ${lastUser}` };
     const call = async (more: LlmMessage[] = []) => {
-      try { return await llmChat([{ role: 'system', content: CHAT_PROMPT }, ...history, final, ...more], { temperature: 0.2 }); } catch (e) {
+      try { return await llmChat('chat', [{ role: 'system', content: CHAT_PROMPT }, ...history, final, ...more], { temperature: 0.2 }); } catch (e) {
         const msg = e instanceof LlmError ? e.message : String(e);
         this.logger.error(`AI chat lỗi: ${msg}`);
         throw new ServiceUnavailableException(`Không gọi được AI: ${msg}`);
@@ -604,11 +572,38 @@ export class AiService implements OnModuleInit {
     return accountText(accounts, h) ?? `CHƯA NỐI MT5. ${(await this.buildUserContext(userId)).replace(/^THÔNG TIN NGƯỜI DÙNG:\n/, 'Số liệu nhập tay: ')}\nMuốn AI xem được lệnh thật thì nối ở trang Tài khoản.`;
   }
 
+  // ---- Lượng AI đã dùng ----
+  private usageTimer: NodeJS.Timeout | null = null;
+  private usageRead: Promise<void> | null = null;
+
+  /** Cộng số đã lưu trước lần khởi động này. Chưa đọc được thì chưa ghi, để không xoá mất số cũ. */
+  private readUsage(): Promise<void> {
+    return this.usageRead ??= this.prisma.appSetting.findUnique({ where: { key: USAGE_KEY } })
+      .then((row) => meter.restore(parseJson(row?.value, Array.isArray)))
+      .catch((e) => { this.usageRead = null; throw e; });
+  }
+  private async saveUsage() {
+    if (this.usageTimer) clearTimeout(this.usageTimer);
+    this.usageTimer = null;
+    try {
+      await this.readUsage();
+      const value = JSON.stringify(meter.days);
+      await this.prisma.appSetting.upsert({ where: { key: USAGE_KEY }, create: { key: USAGE_KEY, value }, update: { value } });
+    } catch (e: any) { this.logger.warn(`Lưu lượng AI đã dùng lỗi: ${e?.message ?? e}`); }
+  }
+  async usage() {
+    await this.readUsage().catch(() => {});
+    return { today: meter.today(), quota: meter.quota, model: currentModel(), days: meter.days.slice(-14) };
+  }
+  async onModuleDestroy() {
+    if (this.usageTimer) await this.saveUsage();
+  }
+
   // ================= GĐ5: AI phân tích nhật ký =================
 
-  private async callLlm(messages: { role: string; content: string }[], temperature = 0.3): Promise<string | null> {
+  private async callLlm(kind: AiKind, messages: { role: string; content: string }[], temperature = 0.3): Promise<string | null> {
     try {
-      const r = await llmChat(messages as LlmMessage[], { temperature });
+      const r = await llmChat(kind, messages as LlmMessage[], { temperature });
       return r.content;
     } catch (e) {
       this.logger.warn(`callLlm lỗi: ${e instanceof Error ? e.message : e}`);
@@ -704,7 +699,7 @@ export class AiService implements OnModuleInit {
     if (!findings.length) findings.push('Chưa thấy điểm yếu rõ rệt nào — hãy tiếp tục ghi chép đầy đủ cảm xúc và lỗi để phân tích sâu hơn.');
 
     // AI viết tổng kết từ số liệu (nếu AI khả dụng)
-    const aiSummary = await this.callLlm([
+    const aiSummary = await this.callLlm('journal', [
       {
         role: 'system',
         content: 'Bạn là huấn luyện viên giao dịch nói tiếng Việt. Dựa HOÀN TOÀN vào số liệu được cung cấp, viết 3-4 câu nhận xét thẳng thắn, cụ thể và 1 lời khuyên hành động. Không bịa số liệu. Không dùng markdown.',
@@ -774,11 +769,6 @@ export class AiService implements OnModuleInit {
     // Bù basis nếu nến là futures (GC=F, trường hợp thường trực vì XAUUSD=X đã 404 trên Yahoo) —
     // quy toàn bộ mức giá SMC/Fibonacci bên dưới về hệ giá spot thật tại thời điểm hiện tại
     const offM = spot - lastClose;
-    const aRef = atr(h1) ?? spot * 0.005;
-    // Khoảng cách Stop Loss TỐI THIỂU: 1.5×ATR(M15) hoặc 0.1% giá — lấy giá trị lớn hơn. SL sát hơn
-    // mức này nằm trong biên độ nhiễu thường ngày và sẽ bị quét gần như chắc chắn (xem enforceMinStop).
-    const minSlDist = Math.max(aRef * 1.5, spot * 0.001);
-    const m15Swings = detectSwings(h1);
 
     // Xu hướng H1: ưu tiên BOS/CHOCH gần nhất (phản ứng ngay khi cấu trúc bị phá — không trễ
     // như EMA); chỉ dùng EMA khi H1 chưa có sự kiện cấu trúc nào để dựa vào.
@@ -788,11 +778,6 @@ export class AiService implements OnModuleInit {
     const h1Trend: 'TĂNG' | 'GIẢM' | null = lastH1Event
       ? (lastH1Event.direction === 'bull' ? 'TĂNG' : 'GIẢM')
       : (h1e20 != null && h1e50 != null ? (h1e20 >= h1e50 ? 'TĂNG' : 'GIẢM') : null);
-
-    // Ghi rõ sự kiện BOS/CHOCH xảy ra CÁCH ĐÂY BAO LÂU — tránh dùng chữ "vừa" cho một sự kiện
-    // thực ra đã xảy ra nhiều giờ/ngày trước (chỉ là sự kiện gần nhất tìm được trong dữ liệu).
-    const eventAgeH = lastH1Event ? (Date.now() / 1000 - lastH1Event.time) / 3600 : null;
-    const eventAgeText = eventAgeH == null ? '' : eventAgeH < 1.5 ? 'vừa mới' : `cách đây khoảng ${Math.round(eventAgeH)} giờ`;
 
     // ============ Thuật toán quyết định số liệu — MỘT nguồn sự thật duy nhất ============
     // Trước đây để AI tự "nghĩ" cả entry/SL/TP bằng văn xuôi JSON: model yếu hay liệt kê nhiều
@@ -813,9 +798,6 @@ export class AiService implements OnModuleInit {
     const counterTrend = wantDirection !== 'AUTO' && h1Trend != null &&
       ((wantDirection === 'BUY' && h1Trend === 'GIẢM') || (wantDirection === 'SELL' && h1Trend === 'TĂNG'));
     const direction: 'BUY' | 'SELL' = bull ? 'BUY' : 'SELL';
-    const trendClause = h1Trend
-      ? (lastH1Event ? `${eventAgeText} có ${lastH1Event.type} xác nhận xu hướng ${h1Trend.toLowerCase()}` : `theo EMA đang ${h1Trend.toLowerCase()}`)
-      : 'chưa xác định rõ ràng (thiếu cả cấu trúc BOS/CHOCH lẫn EMA), thực hiện theo hướng bạn tự chọn';
     const warnClause = counterTrend
       ? ` ⚠️ Đây là lệnh NGƯỢC xu hướng H1 hiện tại (đang ${h1Trend?.toLowerCase()}) theo lựa chọn thủ công của bạn — rủi ro cao hơn lệnh thuận xu hướng, chỉ nên vào khi có tín hiệu đảo chiều mạnh và quản lý vốn chặt chẽ.`
       : '';
@@ -889,7 +871,7 @@ export class AiService implements OnModuleInit {
       if (ictRaw.direction !== direction) {
         return {
           noTrade: true,
-          reason: `Bạn chọn ${direction} nhưng cấu trúc ICT hiện tại chỉ cho tín hiệu ${ictRaw.direction} (theo xu hướng H1 và vị trí Premium/Discount). Không tạo setup ngược tín hiệu.`,
+          reason: `Bạn chọn ${direction} nhưng cấu trúc ICT hiện tại chỉ cho tín hiệu ${ictRaw.direction} (theo cấu trúc H4, nến ngày và vị trí trong vùng giá). Không tạo setup ngược tín hiệu.`,
         };
       }
       // Quy các mức về hệ giá spot hiện tại (giống các nhánh khác)
@@ -900,24 +882,20 @@ export class AiService implements OnModuleInit {
       const ictDir = ictRaw.direction;
 
       templateReason =
-        `⚠️ LƯU Ý: phương pháp ICT đã được viết lại hoàn toàn theo quy trình 8 bước và CHƯA ĐƯỢC KIỂM CHỨNG bằng backtest. ` +
-        `Chưa có bằng chứng nào cho thấy nó có lợi thế — hãy chạy Backtest trước khi tin dùng bằng tiền thật. ` +
-        `Cấu trúc H1 ${trendClause}. ` +
-        `Giá vừa quét thủng mốc thanh khoản cũ rồi đóng cửa ngược lại (stop hunt) trong Killzone, và đang ở nửa ${ictDir === 'BUY' ? 'Discount (dưới trung điểm)' : 'Premium (trên trung điểm)'} của dealing range. ` +
-        `Chờ giá hồi về mốc OTE 0.705 tại ${entry.toFixed(2)} để vào ${ictDir}. ` +
+        `Cấu trúc H4 ${ictDir === 'BUY' ? 'tăng' : 'giảm'} và nến ngày cùng chiều. ` +
+        `Trong Killzone, giá vừa quét thủng mốc thanh khoản cũ rồi đóng cửa ngược lại, sau đó đẩy đủ mạnh để phá cấu trúc, và đang ở nửa ${ictDir === 'BUY' ? 'Discount (dưới trung điểm)' : 'Premium (trên trung điểm)'} của vùng giá. ` +
+        `Chờ giá hồi về rìa Order Block sát FVG tại ${entry.toFixed(2)} để vào ${ictDir}. ` +
         `Stop Loss ngoài điểm quét tại ${sl.toFixed(2)} (nới tối thiểu 1.5×ATR). ` +
         `Take Profit tại vùng thanh khoản đối diện ${tp.toFixed(2)}, tỷ lệ Risk:Reward 1:${rr}.` + warnClause;
 
       aiSystemMsg =
         'Bạn là chuyên gia phân tích ICT viết tiếng Việt. Nhiệm vụ DUY NHẤT: diễn giải lại một quyết định giao dịch ĐÃ CÓ SẴN thành 2-3 câu. ' +
-        'BẮT BUỘC nêu rõ ngay câu đầu rằng phương pháp ICT này CHƯA được kiểm chứng bằng backtest, chỉ mang tính tham khảo. ' +
         'TUYỆT ĐỐI không đề xuất số liệu khác, không đổi entry/SL/TP đã cho.';
       aiUserMsg =
         `Setup đã được thuật toán ICT chốt — các con số là CUỐI CÙNG, không được đổi:\n` +
-        `- Hướng: ${ictDir}\n- Entry: ${entry.toFixed(2)} (OTE 0.705 sau cú quét thanh khoản)\n` +
+        `- Hướng: ${ictDir}\n- Entry: ${entry.toFixed(2)} (rìa Order Block sát FVG, sau cú quét thanh khoản)\n` +
         `- Stop Loss: ${sl.toFixed(2)} (ngoài điểm quét)\n- Take Profit: ${tp.toFixed(2)} (vùng thanh khoản đối diện)\n- RR: 1:${rr}\n` +
-        `- Xu hướng H1: ${h1Trend ?? 'chưa xác định rõ'}\n` +
-        `- BẮT BUỘC: nêu rõ phương pháp ICT này đã được backtest và cho kết quả LỖ, chỉ nên dùng để tham khảo.\n` +
+        `- Bối cảnh: cấu trúc H4 và nến ngày cùng chiều, trong Killzone\n` +
         `\nViết 2-3 câu tiếng Việt ngắn gọn. Không liệt kê phương án khác, không đổi số.`;
       sourceTag = 'ICT';
     } else {
@@ -970,12 +948,13 @@ export class AiService implements OnModuleInit {
     }
 
     // AI chỉ được giao viết lại lời giải cho số liệu ĐÃ CHỐT — không được tạo hay đổi số mới
-    const aiReason = await this.callLlm([
+    const aiReason = await this.callLlm('setup', [
       { role: 'system', content: aiSystemMsg },
       { role: 'user', content: aiUserMsg },
     ], 0.2);
 
-    const finalReasoning = (aiReason?.trim() || templateReason).slice(0, 1500);
+    // Câu kết quả kiểm định do code gắn vào, không nhờ AI viết, để lúc nào cũng có và luôn đúng số
+    const finalReasoning = `${(aiReason?.trim() || templateReason).slice(0, 1500)} ⚠️ ${TESTED[method]}.`;
     this.invalidateOpen();
     const created = await this.prisma.aiSetup.create({
       data: {

@@ -28,20 +28,29 @@ function aggregate(candles: Candle[], seconds: number): Candle[] {
 export class MarketService implements OnApplicationBootstrap {
   private cache = new Map<string, CacheEntry>();
 
-  private async cached<T>(key: string, ttlMs: number, fn: () => Promise<T>): Promise<T> {
+  /** Đang tải dở: hai nơi cùng hỏi một thứ thì chỉ gọi nguồn một lần. Mọi lần gọi ra ngoài phải có hạn giờ, nếu không một lần
+   *  treo sẽ giữ chân tất cả những nơi cùng hỏi, kể cả luật phiên Mỹ. */
+  private loading = new Map<string, Promise<unknown>>();
+
+  private cached<T>(key: string, ttlMs: number, fn: () => Promise<T>): Promise<T> {
     const hit = this.cache.get(key);
-    if (hit && hit.expires > Date.now()) return hit.data as T;
-    const data = await fn();
-    if (this.cache.size > 400) for (const [k, v] of this.cache) if (v.expires < Date.now()) this.cache.delete(k);
-    this.cache.set(key, { data, expires: Date.now() + ttlMs });
-    return data;
+    if (hit && hit.expires > Date.now()) return Promise.resolve(hit.data as T);
+    const busy = this.loading.get(key);
+    if (busy) return busy as Promise<T>;
+    const p = fn().then((data) => {
+      if (this.cache.size > 400) for (const [k, v] of this.cache) if (v.expires < Date.now()) this.cache.delete(k);
+      this.cache.set(key, { data, expires: Date.now() + ttlMs });
+      return data;
+    }).finally(() => this.loading.delete(key));
+    this.loading.set(key, p);
+    return p;
   }
 
   /** Giá spot realtime từ Swissquote (khớp TradingView) — hỗ trợ XAUUSD, XAGUSD, EURUSD... */
   private async swissquoteSpot(symbol: string) {
     const base = symbol.slice(0, 3), quote = symbol.slice(3);
     const url = `https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/${base}/${quote}`;
-    const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+    const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(8_000) });
     if (!res.ok) throw new Error(`Swissquote ${res.status}`);
     const json: any = await res.json();
     const prices = json?.[0]?.spreadProfilePrices?.[0];
@@ -63,7 +72,7 @@ export class MarketService implements OnApplicationBootstrap {
   /** Fallback: Yahoo Finance */
   private async yahooQuote(symbol: string) {
     const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1m&range=1d`;
-    const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+    const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(8_000) });
     if (!res.ok) throw new Error(`Yahoo Finance ${res.status}`);
     const json: any = await res.json();
     const meta = json?.chart?.result?.[0]?.meta;
@@ -149,7 +158,7 @@ export class MarketService implements OnApplicationBootstrap {
     const intervalMap: Record<string, string> = { '5m': '5min', '15m': '15min', '30m': '30min', '1h': '1h', '4h': '4h', '1d': '1day' };
     const url = `https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(pair)}&interval=${intervalMap[interval]}&outputsize=500&timezone=UTC&apikey=${apikey}`;
     try {
-      const res = await fetch(url);
+      const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
       if (!res.ok) {
         console.warn(`[twelvedata] ${pair} ${interval}: HTTP ${res.status}`);
         return null;
@@ -199,7 +208,7 @@ export class MarketService implements OnApplicationBootstrap {
         for (const host of ['query1', 'query2']) {
           try {
             const url = `https://${host}.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(y)}?interval=${yInterval}&range=${ranges[interval]}`;
-            const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' } });
+            const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }, signal: AbortSignal.timeout(10_000) });
             if (!res.ok) {
               console.warn(`[candles] ${y} @${host}: HTTP ${res.status}`);
               continue;
@@ -269,6 +278,7 @@ export class MarketService implements OnApplicationBootstrap {
     symbol: string,
     interval: '5m' | '15m' | '30m' | '1h' | '4h' | '1d' = '15m',
     maxBars = 20000,
+    onPage?: (part: number) => void,
   ): Promise<Candle[]> {
     return this.cached(`deep:${symbol}:${interval}:${maxBars}`, 30 * 60_000, async () => {
       const apikey = process.env.TWELVEDATA_API_KEY;
@@ -293,7 +303,7 @@ export class MarketService implements OnApplicationBootstrap {
           ...(endDate ? [`end_date=${encodeURIComponent(endDate)}`] : []),
         ].join('&');
         try {
-          const res = await fetch(`https://api.twelvedata.com/time_series?${params}`);
+          const res = await fetch(`https://api.twelvedata.com/time_series?${params}`, { signal: AbortSignal.timeout(20_000) });
           if (!res.ok) { console.warn(`[deepCandles] ${pair} trang ${page}: HTTP ${res.status}`); break; }
           const json: any = await res.json();
           if (json?.status === 'error' || !Array.isArray(json?.values) || !json.values.length) {
@@ -307,6 +317,7 @@ export class MarketService implements OnApplicationBootstrap {
             }))
             .reverse(); // Twelve Data trả mới nhất trước
           all.unshift(...page1);
+          onPage?.(Math.min(1, all.length / maxBars));
 
           // Trang sau lấy khoảng thời gian TRƯỚC nến cũ nhất vừa nhận
           const oldest = page1[0];

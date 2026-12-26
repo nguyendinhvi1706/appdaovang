@@ -21,7 +21,7 @@ export const CLOSE_AT = 960;     // 16:00
 export const TREND_SESSIONS = 100;
 
 /** Chi phí chuẩn khi chấm: spread 0,82 điểm cơ bản, trượt 0,55 điểm cơ bản cho mỗi lệnh dừng (vào, cắt lỗ) */
-const SPREAD_BP = 0.82, SLIP_BP = 0.55;
+export const SPREAD_BP = 0.82, SLIP_BP = 0.55;
 
 export type Side = 1 | -1;
 export type Phase = 'NGHI' | 'CHO' | 'VUNG' | 'CHO_PHA' | 'CHAY' | 'XONG' | 'BO';

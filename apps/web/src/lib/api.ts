@@ -25,7 +25,7 @@ async function request(path: string, options: RequestInit = {}): Promise<Respons
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     const m = Array.isArray(err.message) ? err.message.join('. ') : err.message;
-    throw new Error(res.status === 413 ? 'File quá lớn, tối đa 3 MB' : m ?? `Lỗi ${res.status}`);
+    throw Object.assign(new Error(res.status === 413 ? 'File quá lớn, tối đa 3 MB' : m ?? `Lỗi ${res.status}`), { status: res.status });
   }
   return res;
 }

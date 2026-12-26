@@ -13,6 +13,8 @@ type Msg = {
 };
 type ChatRes = { reply: string; facts?: Facts | null; thesis?: Thesis | null; verified?: boolean; issues?: string[]; next?: string[] };
 
+type Usage = { today: { calls: number }; quota: { limit: number; left: number } | null };
+
 const STARTERS = [
   'Hôm nay vào lệnh thế nào?',
   'Phân tích vàng lúc này',
@@ -88,9 +90,12 @@ export default function ChatTab() {
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [slow, setSlow] = useState(false);
+  const [use, setUse] = useState<Usage | null>(null);
   const box = useRef<HTMLDivElement>(null), lastQ = useRef<HTMLDivElement>(null), run = useRef(0);
 
   useEffect(() => { setMsgs(load()); }, []);
+  // Đếm lại sau mỗi câu trả lời
+  useEffect(() => { if (!busy) api<Usage>('/ai/usage').then(setUse).catch(() => {}); }, [busy]);
   // Đưa câu hỏi lên đầu khung để đọc câu trả lời từ dòng đầu, không bị kéo xuống cuối
   useEffect(() => {
     const b = box.current, q = lastQ.current;
@@ -149,7 +154,14 @@ export default function ChatTab() {
         <input className="input min-h-[2.75rem]" aria-label="Câu hỏi" placeholder="Hỏi về lệnh, tài khoản, thị trường" enterKeyHint="send" maxLength={1000} value={input} onChange={(e) => setInput(e.target.value)} />
         <button className="btn shrink-0" disabled={busy || !input.trim()}>Gửi</button>
       </form>
-      {msgs.length > 0 && <button onClick={reset} className="-mb-2 min-h-[2.5rem] self-start text-sm text-gray-400 hover:text-gray-100">Cuộc trò chuyện mới</button>}
+      <div className="-mb-2 flex min-h-[2.5rem] flex-wrap items-center justify-between gap-x-4 text-sm">
+        {msgs.length > 0 ? <button onClick={reset} className="min-h-[2.5rem] text-gray-400 hover:text-gray-100">Cuộc trò chuyện mới</button> : <span />}
+        {use && (use.quota || use.today.calls > 0) && (
+          <span className={`text-xs tabular-nums ${use.quota && use.quota.left < 15 ? 'text-amber-300' : 'text-gray-500'}`}>
+            Hôm nay gọi AI {use.today.calls} lượt{use.quota ? `, còn ${use.quota.left}` : ''}
+          </span>
+        )}
+      </div>
     </div>
   );
 }

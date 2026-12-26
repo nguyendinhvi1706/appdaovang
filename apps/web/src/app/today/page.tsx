@@ -57,6 +57,7 @@ function Screen({ d, now, err, onChange }: { d: Today; now: number; err: string;
       </header>
       {d.bot && <BotLine b={d.bot} />}
       {(err || d.feedError) && <p className="text-sm text-amber-300">{d.feedError ?? 'Mất kết nối máy chủ, số liệu có thể đã cũ'}.</p>}
+      {d.trouble && <p className="text-sm text-amber-300">{d.trouble}</p>}
       {stop && <p className="rounded-xl border border-red-500/50 bg-red-500/10 px-4 py-3 text-sm">Luật này đã bị ngừng: {d.score.why}. Phần dưới chỉ để theo dõi, đừng vào lệnh.</p>}
 
       {shown && (

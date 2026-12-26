@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { Mt5LiveService } from '../mt5-live/mt5-live.service';
+import { keepBroken, parseJson } from '../common/keep';
 import { PrismaService } from '../prisma/prisma.service';
 import { BotStore, cleanBotReport, merge } from './bot-compare';
 
@@ -16,13 +17,18 @@ export class SessionBotService {
   store(userId: string): Promise<BotStore> {
     let p = this.stores.get(userId);
     if (!p) {
-      p = this.prisma.appSetting.findUnique({ where: { key: `daily:bot:${userId}` } }).then((row) => {
-        try { return row ? { ...blank(), ...JSON.parse(row.value) } : blank(); } catch { return blank(); }
-      });
+      p = this.read(`daily:bot:${userId}`);
       this.stores.set(userId, p);
       p.catch(() => this.stores.delete(userId)); // lỗi database thì lần sau thử lại
     }
     return p;
+  }
+
+  private async read(key: string): Promise<BotStore> {
+    const row = await this.prisma.appSetting.findUnique({ where: { key } });
+    const good = parseJson<BotStore>(row?.value, (x) => typeof x === 'object' && typeof (x.trades ?? {}) === 'object');
+    if (row && !good) { this.log.error('Sổ của bot phiên Mỹ đọc không được, cất lại rồi tạo sổ mới'); await keepBroken(this.prisma, key, row.value); }
+    return { ...blank(), ...good };
   }
 
   async report(key: unknown, body: unknown) {
