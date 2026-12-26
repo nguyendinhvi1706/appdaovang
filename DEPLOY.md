@@ -28,7 +28,7 @@ git push -u origin main
 1. Đăng ký https://console.groq.com
 2. API Keys → Create API Key → copy key `gsk_...`
 
-(Groq chạy Llama 3.3 70B miễn phí — thông minh hơn hẳn llama3.2 3B chạy local.)
+App dùng model `openai/gpt-oss-120b`. Groq gỡ model nào thì app tự chọn model khác còn chạy được.
 
 ## Bước 3 — API: Render (free)
 
@@ -77,25 +77,22 @@ Yahoo Finance đã gỡ bỏ ticker giá spot vàng (`XAUUSD=X`, lỗi 404 vĩnh
 
 Không cấu hình vẫn hoạt động bình thường (tự rơi về GC=F), đây chỉ là bước nâng cao độ chính xác. Việc theo dõi thắng/thua của setup đã tạo không dùng Twelve Data (dùng giá spot Swissquote không giới hạn), nên gói miễn phí (800 request/ngày) vẫn đủ dùng thoải mái chỉ cho việc tạo setup mới.
 
-## Bước 8 — UptimeRobot chủ động quét + báo Telegram (khuyến nghị)
+## Giữ máy chủ luôn thức
 
-Vòng lặp quét nền bên trong server (mỗi 90 giây kiểm tra kết quả, mỗi 15 phút tìm setup mới) chỉ chạy trong lúc server đang thức — Render free tier tự "ngủ" sau 15 phút không có truy cập, và mỗi lần thức dậy lại vòng lặp phải tính lại từ đầu. Để chủ động, đáng tin cậy hơn (không phụ thuộc lịch ngủ/thức), trỏ UptimeRobot thẳng vào endpoint quét thay vì chỉ ping giữ máy thức:
+Không phải làm gì thêm. Render miễn phí tắt máy sau 15 phút không có ai gọi, nên máy chủ tự gọi chính nó mỗi 9 phút, và GitHub Actions (`keepalive.yml`) gọi thêm mỗi 10 phút để dự phòng.
 
-1. Vào Render → service API → **Environment** → tìm biến `CRON_SECRET` (Render tự sinh sẵn) → copy giá trị
-2. Vào https://uptimerobot.com → **Add New Monitor**:
-   - Monitor Type: **HTTP(s)**
-   - URL: `https://appdaovang-api-olkp.onrender.com/api/cron/scan?token=<CRON_SECRET vừa copy>`
-   - Monitoring Interval: **5 phút** (Render free ngủ sau 15 phút không traffic, ping dưới mốc đó để máy luôn thức)
-3. Create Monitor
+Muốn thêm một lớp nữa thì tạo monitor HTTP(s) trên https://uptimerobot.com, mỗi 5 phút, trỏ vào `https://<địa chỉ API>/api/cron/scan?token=<CRON_SECRET>` (`CRON_SECRET` nằm trong Render → Environment).
 
-Mỗi lần UptimeRobot ping, server sẽ kiểm tra toàn bộ setup đang mở (báo thắng/thua nếu có) và tìm setup mới cho mọi user đã kết nối Telegram — không cần mở app.
+## Hạn mức các gói miễn phí
 
-## Giới hạn free tier cần biết
+Số liệu lấy từ trang chính thức của từng nơi ngày 26/12/2026. Các nơi này hay đổi hạn mức, nên kiểm lại khi thấy lạ.
 
-- **Render free ngủ sau 15 phút không dùng** → lần mở đầu chờ ~30-50 giây cho API thức dậy. Mẹo: dùng https://uptimerobot.com (free) ping URL API mỗi 10 phút để không ngủ.
-- **Ảnh upload (nhật ký, marketplace) sẽ MẤT khi Render redeploy** (disk tạm). Khắc phục sau bằng Cloudinary free nếu cần giữ ảnh lâu dài.
-- Neon free: 0.5GB — thoải mái cho journal + setup.
-- Groq free: ~14k request/ngày — dư dùng cá nhân.
+| Dịch vụ | Cho bao nhiêu | Hết thì sao |
+| --- | --- | --- |
+| [Render](https://render.com/docs/free) | 512 MB bộ nhớ, 0,1 CPU, 750 giờ mỗi tháng (đủ một máy chạy cả tháng) | Máy chủ bị treo tới tháng sau. Render cũng có thể khởi động lại máy bất cứ lúc nào, nên thứ gì chỉ nằm trong RAM là mất |
+| [Neon](https://neon.com/docs/introduction/plans) | 1 GB, 100 CU-giờ và 5 GB tải ra mỗi tháng | Database bị treo tới kỳ sau, cả app không đăng nhập được. Vì vậy đừng để việc chạy nền nào đọc database liên tục |
+| [Groq](https://console.groq.com/docs/rate-limits) | `gpt-oss-120b`: 100 lượt và 200.000 token mỗi ngày, 8.000 token mỗi phút | AI ngừng trả lời tới khi hạn mức hồi lại. Trang AI Trader hiện số lượt còn lại |
+| [Twelve Data](https://twelvedata.com/pricing) | 800 lượt mỗi ngày, 8 lượt mỗi phút | Không lấy được nến. [Gói này chỉ cho dùng nội bộ](https://support.twelvedata.com/en/articles/18932660-how-you-can-use-the-data), mở app cho người khác dùng thì phải mua gói phù hợp |
 
 ## Cập nhật app sau này
 
@@ -110,4 +107,5 @@ Vercel + Render tự deploy lại khi push. Xong.
 - **Quên mật khẩu**: thêm biến `RESET_PASSWORD` = `email:mật khẩu mới` (8 ký tự trở lên) trên Render, chờ máy chủ khởi động lại rồi đăng nhập. Xong phải xoá biến này.
 - `JWT_SECRET` phải là chuỗi ngẫu nhiên dài. Đổi biến này thì mọi máy phải đăng nhập lại.
 - Trang **Tài khoản → Bảo mật** trong app báo những điểm còn hở.
+- Khoá API chỉ đặt trong Render → Environment, không ghi vào code vì kho code đang công khai.
 - Ảnh nhật ký và file đính kèm nằm trong database (bảng `StoredFile`, tối đa 3 MB mỗi file, 80 MB mỗi tài khoản).

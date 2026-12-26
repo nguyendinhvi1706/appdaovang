@@ -1,9 +1,10 @@
 node_modules/
 dist/
 .next/
-.turbo/
 .env
 uploads/
 *.log
 *.tsbuildinfo
 research/mt5-gia-lap/ea.inc
+e2e-report/
+tests/e2e/.auth/

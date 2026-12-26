@@ -1,10 +1,12 @@
-# Mỗi lần đẩy code: kiểm kiểu dữ liệu, chạy bài kiểm tra và dựng thử web. Hỏng thì GitHub gửi email báo.
+# Mỗi lần đẩy code: kiểm kiểu dữ liệu, chạy bài kiểm tra, dựng thử, rồi mở mọi trang trên trình duyệt thật.
+# Hỏng thì GitHub gửi email báo, kèm ảnh chụp màn hình lúc hỏng (mục Artifacts).
 name: kiem-tra
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'giai-doan-*'] # nhánh giai-doan-* để thử trước khi đưa lên app thật
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -12,7 +14,16 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: { POSTGRES_PASSWORD: thu, POSTGRES_DB: appdaovang_test }
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://postgres:thu@localhost:5432/appdaovang_test
+      NEXT_PUBLIC_API_URL: http://localhost:3999
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -20,6 +31,13 @@ jobs:
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter api prisma generate
-      - run: pnpm --filter api exec tsc --noEmit -p .
+      - run: pnpm --filter api exec tsc --noEmit -p . --noUnusedLocals
       - run: pnpm test
+      - run: pnpm --filter api build
       - run: pnpm --filter web build
+      - run: pnpm --filter api prisma migrate deploy
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: anh-loi, path: e2e-report, retention-days: 7, if-no-files-found: ignore }

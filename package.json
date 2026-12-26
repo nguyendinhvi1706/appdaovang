@@ -8,11 +8,12 @@
     "build": "pnpm -r run build",
     "db:migrate": "pnpm --filter api prisma migrate dev",
     "db:generate": "pnpm --filter api prisma generate",
-    "test": "node tests/run.mjs"
+    "test": "node tests/run.mjs",
+    "test:e2e": "playwright test -c tests/e2e"
   },
   "devDependencies": {
-    "tsx": "^4.19.0",
-    "turbo": "^2.0.0"
+    "@playwright/test": "1.63.0",
+    "tsx": "^4.19.0"
   },
   "packageManager": "pnpm@9.0.0",
   "pnpm": {

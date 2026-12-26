@@ -14,9 +14,10 @@ Nền tảng giao dịch mã nguồn mở. Giai đoạn 1: Trading Workspace mi�
 - Nhật ký giao dịch + upload ảnh lệnh
 
 ## Công nghệ
-- **Web:** Next.js 14, React 18, Tailwind CSS, TypeScript
+- **Web:** Next.js 15, React 19, Tailwind CSS, TypeScript
 - **API:** NestJS 10, Prisma, PostgreSQL, JWT
-- **Hạ tầng:** pnpm workspaces, Turborepo, Docker
+- **Hạ tầng:** pnpm workspaces, Docker (chỉ để chạy database trên máy)
+- **Kiểm thử:** `tests/` chạy bằng tsx, `tests/e2e/` mở app thật bằng Playwright, cả hai tự chạy trên GitHub mỗi lần đẩy code
 
 ## Chạy dự án
 
@@ -37,6 +38,27 @@ pnpm db:generate && pnpm db:migrate
 # 5. Chạy dev (web: http://localhost:3000, api: http://localhost:3001)
 pnpm dev
 ```
+
+## Kiểm thử
+
+```bash
+# Bài kiểm tra tính toán, không cần database hay mạng (khoảng 15 giây)
+pnpm test
+
+# Mở mọi trang trên trình duyệt thật, cỡ điện thoại và máy tính.
+# Giá, tin, AI, Telegram đều là giả. Database bị XOÁ SẠCH mỗi lần chạy nên tên phải kết thúc bằng _test.
+export DATABASE_URL=postgresql://appdaovang:appdaovang@localhost:5433/appdaovang_test NEXT_PUBLIC_API_URL=http://localhost:3999
+pnpm --filter api prisma migrate deploy
+pnpm --filter api build && pnpm --filter web build
+pnpm exec playwright install chromium   # chỉ lần đầu
+pnpm test:e2e
+```
+
+Thêm trang mới vào menu thì trang đó tự được kiểm. Thêm đường dẫn API mới mà quên khoá đăng nhập thì `access.spec.ts` báo hỏng.
+
+## Việc nặng chạy ở luồng riêng
+
+Máy chủ Render miễn phí chỉ có một phần mười CPU. Phép tính nào chạy quá vài chục mili giây thì khai báo trong `apps/api/src/compute/jobs.ts` và gọi qua `ComputeService`, để không làm đứng cả app và không báo trễ lệnh phiên Mỹ.
 
 ## Cấu trúc
 ```
