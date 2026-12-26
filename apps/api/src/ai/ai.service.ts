@@ -543,18 +543,19 @@ export class AiService implements OnModuleInit {
     const quiet = <T>(p: Promise<T>, name: string) => p.catch((e) => { this.logger.warn(`${name}: ${e?.message ?? e}`); return null; });
 
     const needFacts = has('thitruong', 'lenh', 'lot'), needThesis = has('thitruong');
-    const [facts, thesis, today, account, macro] = await Promise.all([
+    const [facts, thesis, today, account, macro, bot] = await Promise.all([
       needFacts ? (has('thitruong') ? this.computeFacts(userId, symbol, lastUser) : quiet(this.computeFacts(userId, symbol, lastUser), 'facts')) : null,
       needThesis ? quiet(this.thesis(userId, symbol), 'thesis') : null,
       gold ? quiet(this.daily.today(userId), 'daily') : null,
       has('taikhoan', 'lot') ? quiet(this.accountContext(userId), 'account') : null,
       has('thitruong', 'lenh') ? quiet(this.macro.snapshot(), 'macro') : null,
+      gold && (has('lenh', 'taikhoan') || /\bbot\b/i.test(lastUser)) ? quiet(this.daily.botContext(userId), 'bot') : null,
     ]);
     const trim = wantsScenario(lastUser) ? (s: string) => s : dropScenarios;
     const blocks = [
       today && todayText(today),
       has('phuongphap') ? EVIDENCE_FULL : EVIDENCE_SHORT,
-      account, facts && trim(factsToText(facts)), thesis && trim(thesisToText(thesis)),
+      bot, account, facts && trim(factsToText(facts)), thesis && trim(thesisToText(thesis)),
       macro && newsText(macro.upcoming ?? []),
     ].filter(Boolean).join('\n\n');
     // Giá nào có trong dữ liệu đã đưa thì được nhắc lại; lot thì chỉ nhận đúng các mức lot đã tính

@@ -12,8 +12,9 @@ void tick(i64 t,double p,bool op,bool alive){ S.now=t;S.bid=p;S.ask=NormalizeDou
 int main(int c,char**v){ // dh file mode seed
  int dh=atoi(v[1]);std::string mode=c>2?v[2]:"";bool fine=c>3;S.stops=mode=="stops"?300:mode=="stops50"?50:0;if(mode=="noexp")S.expiry=false;if(mode=="live"||mode=="restart"||mode=="offline")S.tester=false;
  std::vector<Bar>B;FILE*f=fopen("bars.bin","rb");double r[6];while(fread(r,8,6,f)==6)B.push_back({(i64)r[0],r[1],r[2],r[3],r[4],(int)r[5]});fclose(f);
- if(getenv("BAL"))S.bal=atof(getenv("BAL")); std::mt19937 g(7); g_quiet=false; if(OnInit()!=INIT_SUCCEEDED){puts("INIT FAIL");return 1;} if(!S.tester)g_quiet=true; bool alive=true; i64 back=0;
- for(auto&b:B){ i64 s=toSrv(b.utc,dh); 
+ if(getenv("BAL"))S.bal=atof(getenv("BAL")); if(getenv("NET")){g_net=fopen(getenv("NET"),"w");} std::mt19937 g(7); g_quiet=false; if(OnInit()!=INIT_SUCCEEDED){puts("INIT FAIL");return 1;} if(!S.tester)g_quiet=true; if(g_net)g_key="ADV-TEST"; bool alive=true; i64 back=0;
+ i64 from=getenv("FROM")?atoll(getenv("FROM")):0; FILE*net=g_net;
+ for(auto&b:B){ i64 s=toSrv(b.utc,dh); g_net=b.utc>=from?net:0;
   if(mode=="restart"&&g()%200==0){OnDeinit(0);g_ngay=-1;g_tuan=-1;g_dh=1;g_huong=0;g_coVung=g_daDat=g_xong=false;g_lyDo="";OnInit();}
   if(mode=="reject"&&g()%50==0)S.reject=g()%4;
   if(mode=="offline"){if(alive&&g()%800==0){alive=false;back=s+(g()%240)*60;}if(!alive&&s>=back)alive=true;}

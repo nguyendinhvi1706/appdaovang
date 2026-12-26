@@ -3,6 +3,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { Candle, MarketService } from '../market/market.service';
 import { TelegramService } from '../telegram/telegram.service';
 import { Mt5LiveService } from '../mt5-live/mt5-live.service';
+import { BotLive, botState, BotStore, botText, compareDays, summarize } from './bot-compare';
+import { BOT_ONLINE_SEC, SessionBotService } from './bot.service';
 import { PrefsService } from './prefs.service';
 import { addDays, band, CLOSE_AT, closedDay, DayState, EXPECT, judge, lotFor, MIN_JUDGE, nextSession, ny, RANGE_END, RANGE_START, replayDay, trendOf, utcOf } from './us-open';
 
@@ -32,11 +34,13 @@ export class DailyService implements OnModuleInit {
   private busy = false;
   private users: { ids: string[]; at: number } | null = null;
   /** Tin chưa gửi được (Telegram hoặc mạng lỗi), thử lại mỗi phút cho tới khi hết hạn */
+  /** Lúc bắt đầu thấy app có lệnh mà bot không có */
+  private missAt = new Map<string, number>();
   private outbox: { id: string; text: string; until: number }[] = [];
 
   constructor(
     private prisma: PrismaService, private market: MarketService, private telegram: TelegramService,
-    private live: Mt5LiveService, private prefs: PrefsService,
+    private live: Mt5LiveService, private prefs: PrefsService, private botSvc: SessionBotService,
   ) {}
 
   onModuleInit() {
@@ -80,6 +84,7 @@ export class DailyService implements OnModuleInit {
       await this.flush();
       const now = Math.floor(Date.now() / 1000), t = ny(now);
       const store = await this.load();
+      await this.watchBots(now, t);
       // Ngày đã qua mà chưa ghi (server ngủ lúc phiên đóng): diễn lại từ nến
       const y = addDays(t.date, -1), missed = [addDays(t.date, -3), addDays(t.date, -2), y].filter((d) => d >= store.from && !closedDay(d) && !this.recorded(d));
       const active = !closedDay(t.date) && t.min >= RANGE_START && !this.recorded(t.date);
@@ -131,18 +136,65 @@ export class DailyService implements OnModuleInit {
     await this.save();
   }
 
+  // ---------- Bot phiên Mỹ trong MT5 ----------
+  /** Bot đã từng nối trong 10 ngày qua thì mới nhắc, để người không dùng bot không bị làm phiền */
+  private async activeBot(userId: string, now: number): Promise<(BotStore & { live: BotLive; online: boolean }) | null> {
+    const b = await this.botSvc.store(userId).catch(() => null);
+    return b?.live && now - b.seen < 10 * 86400 ? { ...b, live: b.live, online: now - b.seen < BOT_ONLINE_SEC } : null;
+  }
+
+  /** Nhắc khi bot chưa sẵn sàng trước giờ có lệnh, hoặc mất kết nối lúc còn lệnh */
+  private async watchBots(now: number, t: { date: string; min: number }) {
+    if (closedDay(t.date) || t.min < RANGE_END - 15 || t.min >= CLOSE_AT + 30) return;
+    const stop = judge(this.store!.trades.map((x) => x.r)).stop;
+    if (t.min < RANGE_END - 2 && !stop)
+      await this.once(`${t.date}:botoff`, async (id) => {
+        const b = await this.activeBot(id, now);
+        if (!b || (b.online && b.live.algo) || now - b.seen > 4 * 86400) return null; // tắt bot quá 4 ngày coi như bạn đã ngừng dùng
+        return `🔌 <b>Bot phiên Mỹ chưa sẵn sàng</b>\n${b.online ? 'Nút Algo Trading trong MT5 đang tắt.' : 'Bot không gửi tín hiệu lên app. Kiểm tra máy tính, MT5 và mạng.'}\n${vn(utcOf(t.date, RANGE_END))} có lệnh. Không bật được thì tự đặt theo tin app gửi.`;
+      }, true);
+    for (const id of await this.linked()) {
+      const b = await this.activeBot(id, now);
+      if (!b || b.online || now - b.seen > 6 * 3600 || !['CHO_PHA', 'CHAY'].includes(b.live.phase) || b.live.day !== t.date) continue;
+      await this.once(`${t.date}:botlost`, async (u) => u !== id ? null : `📴 <b>Bot mất kết nối khi còn lệnh</b>\nLần cuối: ${botState(b.live)}.\nCắt lỗ vẫn nằm trên sàn, nhưng bot không tự ${b.live.phase === 'CHAY' ? `đóng lệnh lúc ${vn(utcOf(t.date, CLOSE_AT))}` : 'huỷ lệnh chờ'} được. Mở lại MT5, hoặc tự ${b.live.phase === 'CHAY' ? 'đóng' : 'huỷ'} trên điện thoại.`);
+    }
+  }
+
+  /** Trang Bot: trạng thái bot và bảng so từng ngày */
+  async bot(userId: string) {
+    const now = Math.floor(Date.now() / 1000), store = await this.load(), b = await this.botSvc.store(userId);
+    if (!b.live) return { connected: false as const };
+    const rows = compareDays(store.trades, store.skips, b);
+    return { connected: true as const, ...this.botNow(b, now), rows: rows.slice(-60).reverse(), sum: summarize(rows) };
+  }
+  private botNow(b: BotStore, now: number) {
+    const online = now - b.seen < BOT_ONLINE_SEC, l = b.live!;
+    return { online, ageSec: now - b.seen, state: online ? botState(l) : '', live: l };
+  }
+  /** Khối chữ cho AI Trader, null nếu chưa nối bot */
+  async botContext(userId: string): Promise<string | null> {
+    const b = await this.bot(userId);
+    return b.connected ? botText(b.live, b.online, [...b.rows].reverse()) : null;
+  }
+
   // ---------- Telegram ----------
-  private async once(key: string, make: (userId: string) => Promise<string | null>) {
-    const store = this.store!;
-    if (store.sent.includes(key)) return;
-    store.sent = [...store.sent, key].slice(-24);
-    await this.save();
+  private async linked(): Promise<string[]> {
     if (!this.users || Date.now() - this.users.at > 3600_000) {
       const rows = await this.prisma.user.findMany({ where: { telegramChatId: { not: null } }, select: { id: true } });
       this.users = { ids: rows.map((r) => r.id), at: Date.now() };
     }
-    for (const id of this.users.ids) {
+    return this.users.ids;
+  }
+  /** Gửi một lần mỗi loại tin. lazy: chỉ đánh dấu đã gửi khi thật sự có người cần nhận, để lần sau còn xét lại */
+  private async once(key: string, make: (userId: string) => Promise<string | null>, lazy = false) {
+    const store = this.store!;
+    if (store.sent.includes(key)) return;
+    const mark = async () => { store.sent = [...store.sent, key].slice(-30); await this.save(); };
+    if (!lazy) await mark();
+    let marked = !lazy;
+    for (const id of await this.linked()) {
       const text = await make(id).catch(() => null);
+      if (text && !marked) { marked = true; await mark(); }
       if (text && !(await this.telegram.sendToUser(id, text).catch(() => false))) this.outbox.push({ id, text, until: Date.now() + 40 * 60_000 });
     }
   }
@@ -173,16 +225,35 @@ export class DailyService implements OnModuleInit {
           `Giá ${buy ? `thủng ${f2(s.lo!)}` : `vượt ${f2(s.hi!)}`} trước thì huỷ lệnh chờ, app sẽ nhắc. Chỉ dùng tài khoản demo.`;
       });
     }
+    // Bot có bật mà không đặt lệnh như app. Bot xem giá từng giây còn app vài phút một lần, nên lệch phải kéo dài mới báo
+    if (['CHO_PHA', 'CHAY'].includes(s.phase) && now >= s.rangeEnd + 3 * 60 && now < s.rangeEnd + 60 * 60)
+      await this.once(`${s.date}:botmiss`, async (id) => {
+        const b = await this.activeBot(id, now);
+        if (!b?.online || b.live.day !== s.date || !['CHUA_DAT', 'BO'].includes(b.live.phase)) { this.missAt.delete(id); return null; }
+        const from = this.missAt.get(id) ?? now;
+        this.missAt.set(id, from);
+        if (now - from < (b.live.phase === 'BO' ? 8 : 3) * 60) return null;
+        this.missAt.delete(id);
+        return `🤔 <b>App có lệnh nhưng bot thì không</b>\nBot ${botState(b.live)}.\nVùng giá của bot ${f2(b.live.lo)} đến ${f2(b.live.hi)}, của app ${f2(s.lo!)} đến ${f2(s.hi!)}.`;
+      }, true);
     if (s.phase === 'BO' && now < s.closeAt && s.skip!.includes('ngược xu hướng') && this.store!.sent.includes(`${s.date}:plan`))
       await this.once(`${s.date}:cancel`, async () => `✋ <b>Huỷ lệnh chờ ${f2(s.side > 0 ? s.hi! : s.lo!)}</b>\n${s.skip}. Hôm nay không vào lệnh.`);
     if (s.fill && now - s.fill.t < 40 * 60)
       await this.once(`${s.date}:fill`, async () => `✅ <b>Đã khớp ${act} ${f2(s.fill!.price)}</b> lúc ${vn(s.fill!.t)}\nCắt lỗ ${f2(s.sl!)}. Đóng lúc ${vn(s.closeAt)}.${this.store!.sent.includes(`${s.date}:plan`) ? '' : '\nGiá phá vùng ngay khi vừa chốt. Chưa kịp đặt lệnh thì bỏ qua, đừng đuổi giá.'}`);
     if (s.phase === 'XONG') {
       const all = [...this.store!.trades.filter((x) => x.d !== s.date).map((x) => x.r), s.r!], sum = all.reduce((a, b) => a + b, 0);
-      await this.once(`${s.date}:exit`, async () => `${s.r! >= 0 ? '🟢' : '🔴'} <b>${act} vàng: ${rs(s.r!)}</b>\n${f2(s.entry!)} → ${f2(s.exit!.price)}, ${s.exit!.why === 'SL' ? 'chạm cắt lỗ' : 'đóng cuối phiên'}.\nTổng từ khi theo dõi: ${rs(sum)} sau ${all.length} lệnh.`);
+      await this.once(`${s.date}:exit`, async (id) => `${s.r! >= 0 ? '🟢' : '🔴'} <b>${act} vàng: ${rs(s.r!)}</b>\n${f2(s.entry!)} → ${f2(s.exit!.price)}, ${s.exit!.why === 'SL' ? 'chạm cắt lỗ' : 'đóng cuối phiên'}.\nTổng từ khi theo dõi: ${rs(sum)} sau ${all.length} lệnh.${await this.botExit(id, s)}`);
       const j = judge(all);
       if (j.stop) await this.once('phanh', async () => `⛔ <b>App ngừng gửi lệnh của luật này</b>\n${j.why}: ${rs(j.sum)} sau ${all.length} lệnh. Nhật ký vẫn chạy để theo dõi.`);
     }
+  }
+
+  /** Dòng kết quả của bot, gắn vào tin báo kết quả của app */
+  private async botExit(userId: string, s: DayState): Promise<string> {
+    const b = await this.activeBot(userId, Math.floor(Date.now() / 1000)), t = b?.trades[s.date];
+    if (!t) return '';
+    const row = compareDays([{ d: s.date, side: s.side as 1 | -1, en: s.entry!, sl: s.sl!, ex: s.exit!.price, why: s.exit!.why, r: s.r! }], [], { ...b!, trades: { [s.date]: t }, days: {} })[0];
+    return `\n\nBot của bạn: <b>${rs(row.bot!.r)}</b>, ${f2(t.en)} → ${f2(t.ex)}.${row.note ? ` ${row.note}.` : ''}`;
   }
 
   private async sizing(userId: string, dist: number) {
@@ -204,7 +275,7 @@ export class DailyService implements OnModuleInit {
     const needBars = !['NGHI', 'CHO'].includes(s0.phase);
     const bars = await this.loadBars(needBars && now < s0.closeAt + 600 ? 4 * 60_000 : 3600_000);
     const s = replayDay(bars, t.date, trend?.side ?? 0, now);
-    const [quote, prefs] = await Promise.all([this.market.quote(SYMBOL).catch(() => null), this.prefs.get(userId)]);
+    const [quote, prefs, bot] = await Promise.all([this.market.quote(SYMBOL).catch(() => null), this.prefs.get(userId), this.activeBot(userId, now)]);
     const size = await this.sizing(userId, s.risk ?? 0);
     // Phiên gần nhất đã xong, để màn hình không trống trước giờ mở cửa
     let prev: { state: DayState; bars: number[][] } | null = null;
@@ -224,6 +295,7 @@ export class DailyService implements OnModuleInit {
       state: s, bars: needBars ? this.slice(bars, s) : [], prev, next, feedError: needBars && !s.hi ? this.feedError : null,
       trend: trend ? { side: trend.side, last: trend.last, ref: trend.ref, refDate: trend.refDate } : null,
       size: { ...size, ready: s.risk != null }, prefs,
+      bot: bot ? this.botNow(bot, now) : null,
       score: { from: store.from, trades: store.trades.slice(-250), skips: store.skips.length, sum: j.sum, dd: j.dd, stop: j.stop, why: j.why, low: b.low, high: b.high, mid: b.mid, minJudge: MIN_JUDGE, expect: EXPECT },
     };
   }

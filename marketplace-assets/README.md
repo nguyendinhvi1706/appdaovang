@@ -160,7 +160,8 @@ Bot DCA vàng có giới hạn lỗ, điều khiển từ màn hình Bot. **Ch�
 - Nhớ rổ đang mở khi MT5 khởi động lại.
 
 ## AppDaoVang_PhienMy.mq5
-Bot đánh đúng luật ở trang Hôm nay: phá vùng 09:30–10:30 New York theo xu hướng 100 phiên, tối đa 1 lệnh mỗi ngày, đóng lúc 16:00. **Chỉ chạy tài khoản demo và Strategy Tester.** Không cần key, không kết nối app.
+Bot đánh đúng luật ở trang Hôm nay: phá vùng 09:30–10:30 New York theo xu hướng 100 phiên, tối đa 1 lệnh mỗi ngày, đóng lúc 16:00. **Chỉ chạy tài khoản demo và Strategy Tester.** Backtest không cần key.
+- **Nối với app (từ bản 1.10, không bắt buộc):** dán key ở trang Tài khoản vào `InpKey` và cho phép WebRequest tới `https://appdaovang-api-olkp.onrender.com`. Bot gửi trạng thái, lệnh đang chờ hoặc đang chạy, lệnh đã đóng và lý do bỏ ngày. App chỉ nhận, không điều khiển được bot. App lỗi hay mất mạng thì bot vẫn đánh như cũ.
 - Tự nhận giờ của sàn (New York+7, GMT+0, GMT+2, GMT+3, giờ châu Âu) bằng cách tìm giờ nghỉ của vàng trong lịch sử giá.
 - Các con số của luật không nằm trong Inputs, để không tối ưu cho đẹp trên quá khứ.
 - Backtest: khung M5, "Every tick based on real ticks", vốn 100.000 USD. Kết quả từng năm in ở tab Journal, từng lệnh ghi vào `Common/Files/PhienMy_ketqua.csv`.

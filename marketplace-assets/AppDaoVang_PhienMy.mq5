@@ -12,11 +12,16 @@
 //|  4. Cắt lỗ ở cạnh bên kia của vùng. Đóng lúc 16:00 New York.     |
 //|     Không đặt chốt lời, không nhồi lệnh, không tăng lot.         |
 //|                                                                  |
+//| Nối với app (không bắt buộc): dán key vào InpKey, rồi vào Tools   |
+//| > Options > Expert Advisors, tick "Allow WebRequest for listed    |
+//| URL" và thêm https://appdaovang-api-olkp.onrender.com             |
+//| Bot chỉ gửi kết quả lên app để so, app không điều khiển được bot. |
+//|                                                                  |
 //| Các con số của luật không nằm trong Inputs, để không tối ưu cho  |
 //| đẹp trên quá khứ. Gắn vào biểu đồ vàng, khung nào cũng được.     |
 //+------------------------------------------------------------------+
 #property copyright "AppDaoVang"
-#property version   "1.00"
+#property version   "1.10"
 #property description "Phá vùng phiên Mỹ theo xu hướng 100 phiên. Chỉ chạy demo và Strategy Tester."
 
 #include <Trade/Trade.mqh>
@@ -31,6 +36,7 @@ enum DONG_HO
    GMT_3    = 5   // GMT+3 quanh năm
   };
 
+input string  InpKey       = "";       // Key của app (tab Tài khoản), để trống nếu không nối
 input double  InpRuiRo     = 0.5;      // Rủi ro mỗi lệnh (% vốn)
 input double  InpSpreadMax = 1.00;     // Không vào khi spread lớn hơn (USD)
 input bool    InpVuotRuiRo = false;    // Vốn nhỏ: vẫn vào lot nhỏ nhất dù vượt rủi ro
@@ -40,6 +46,8 @@ input bool    InpGhiFile   = true;     // Backtest xong thì ghi file kết qu�
 
 #define MAGIC      23122029
 #define TEN_FILE   "PhienMy_ketqua.csv"
+#define PHIEN_BAN  "1.10"
+#define DIA_CHI    "https://appdaovang-api-olkp.onrender.com"
 #define PHUT_DAU   570      // 09:30 New York
 #define PHUT_HET   630      // 10:30
 #define PHUT_DONG  960      // 16:00
@@ -76,7 +84,15 @@ int     g_boVon = 0;           // số ngày phải bỏ vì vốn quá nhỏ
 int     g_n = 0;
 long    g_kNgay[];
 int     g_kHuong[];
-double  g_kVao[], g_kSl[], g_kRa[], g_kR[], g_kTien[];
+double  g_kVao[], g_kSl[], g_kRa[], g_kR[], g_kTien[], g_kLot[];
+long    g_kLuc[], g_kLucRa[];      // giờ sàn lúc vào và lúc ra
+
+// Nối với app
+string  g_key = "";
+string  g_dau = "";                // trạng thái ở lần gửi trước, đổi thì gửi ngay
+ulong   g_guiLuc = 0, g_docLuc = 0;
+int     g_loiMang = 0;             // số lần gửi hỏng liên tiếp
+string  g_appNoi = "";
 
 //+------------------------------------------------------------------+
 //| Đổi giờ                                                          |
@@ -279,6 +295,9 @@ int OnInit()
    g_trade.SetDeviationInPoints(100);
    g_trade.SetTypeFillingBySymbol(_Symbol);
    g_trade.LogLevel(LOG_LEVEL_ERRORS);
+   g_key = InpKey;
+   StringTrimLeft(g_key);
+   StringTrimRight(g_key);
    if(!g_tester)
       EventSetTimer(1);
    return(INIT_SUCCEEDED);
@@ -301,6 +320,7 @@ void OnTimer()
   {
    ChayLuat();
    HienBang();
+   GuiApp();
   }
 
 //+------------------------------------------------------------------+
@@ -478,7 +498,8 @@ void ChayLuat()
       return;
    if(phut >= PHUT_DONG)
      {
-      BoNgay(g_coVung ? "Giá không ra khỏi vùng" : "Bot bật khi phiên đã xong");
+      // Còn vướng spread hay bị sàn từ chối thì nói đúng lý do đó
+      BoNgay(!g_coVung ? "Bot bật khi phiên đã xong" : (g_lyDo != "" ? g_lyDo : "Giá không ra khỏi vùng"));
       return;
      }
 
@@ -657,6 +678,9 @@ void DocKetQua()
    ArrayResize(g_kRa, tong);
    ArrayResize(g_kR, tong);
    ArrayResize(g_kTien, tong);
+   ArrayResize(g_kLot, tong);
+   ArrayResize(g_kLuc, tong);
+   ArrayResize(g_kLucRa, tong);
    for(int i = 0; i < tong; i++)
      {
       ulong d = HistoryDealGetTicket(i);
@@ -667,6 +691,7 @@ void DocKetQua()
       int huong = HistoryDealGetInteger(d, DEAL_TYPE) == DEAL_TYPE_BUY ? 1 : -1;
       double vao = HistoryDealGetDouble(d, DEAL_PRICE), sl = HistoryOrderGetDouble(lenh, ORDER_SL), lot = HistoryDealGetDouble(d, DEAL_VOLUME);
       double tien = HistoryDealGetDouble(d, DEAL_COMMISSION), ra = 0, lo = 0;
+      long lucRa = 0;
       // Lệnh ra nằm ngay sau lệnh vào, vì mỗi lúc chỉ có một lệnh
       for(int j = i + 1; j < tong && j < i + 200; j++)
         {
@@ -675,6 +700,7 @@ void DocKetQua()
             continue;
          tien += HistoryDealGetDouble(x, DEAL_PROFIT) + HistoryDealGetDouble(x, DEAL_COMMISSION) + HistoryDealGetDouble(x, DEAL_SWAP);
          ra = HistoryDealGetDouble(x, DEAL_PRICE);
+         lucRa = (long)HistoryDealGetInteger(x, DEAL_TIME);
          break;
         }
       if(ra <= 0 || sl <= 0 || !OrderCalcProfit(huong > 0 ? ORDER_TYPE_BUY : ORDER_TYPE_SELL, _Symbol, lot, vao, sl, lo) || lo >= 0)
@@ -685,6 +711,9 @@ void DocKetQua()
       g_kSl[g_n] = sl;
       g_kRa[g_n] = ra;
       g_kTien[g_n] = tien;
+      g_kLot[g_n] = lot;
+      g_kLuc[g_n] = (long)HistoryDealGetInteger(d, DEAL_TIME);
+      g_kLucRa[g_n] = lucRa;
       g_kR[g_n] = tien / (-lo);
       g_n++;
      }
@@ -798,6 +827,161 @@ void HienBang()
       s += "Lệnh hôm nay đã xong";
    else
       s += "Có lệnh lúc " + TimeToString((datetime)(GioSan(g_ngay, PHUT_HET) + gmt + 7 * 3600), TIME_MINUTES) + " giờ Việt Nam" + (g_lyDo != "" ? ". " + g_lyDo : "");
+   if(g_appNoi != "")
+      s += "\n" + g_appNoi;
    Comment(s);
   }
+
+//+------------------------------------------------------------------+
+//| Gửi kết quả lên app để so với lệnh app tính                      |
+//| Chỉ gửi đi, không nhận lệnh. Lỗi mạng không ảnh hưởng việc đánh. |
+//+------------------------------------------------------------------+
+string Chu(string v)
+  {
+   StringReplace(v, "\\", "\\\\");
+   StringReplace(v, "\"", "\\\"");
+   StringReplace(v, "\r", " ");
+   StringReplace(v, "\n", " ");
+   return("\"" + v + "\"");
+  }
+
+string So(const double v, const int le)
+  {
+   if(!MathIsValidNumber(v))
+      return("0");
+   return(DoubleToString(v, le));
+  }
+
+long NYSangUTC(const long ny)
+  {
+   long utc = ny + 4 * 3600;
+   return(MuaHeMy(utc) ? utc : ny + 5 * 3600);
+  }
+
+string TenNgay(const long ngay)
+  {
+   string v = TimeToString((datetime)(ngay * 86400), TIME_DATE);
+   StringReplace(v, ".", "-");
+   return(v);
+  }
+
+// Vị trí lệnh của phiên hôm nay trong danh sách kết quả, -1 nếu chưa có
+int LenhHomNay()
+  {
+   for(int i = g_n - 1; i >= 0; i--)
+      if(g_kNgay[i] == g_ngay)
+         return(i);
+   return(-1);
+  }
+
+string GiaiDoan(const int phut)
+  {
+   if(TimViThe() > 0)
+      return("CHAY");
+   if(TimLenhCho() > 0)
+      return("CHO_PHA");
+   if(g_daDat)
+      return(LenhHomNay() >= 0 ? "XONG" : "BO");
+   if(g_xong)
+      return(NgayNghi(g_ngay) != "" ? "NGHI" : "BO");
+   if(phut < PHUT_DAU)
+      return("CHO");
+   if(phut < PHUT_HET)
+      return("VUNG");
+   return("CHUA_DAT");
+  }
+
+string TaoGoi(const string gd)
+  {
+   MqlTick t;
+   if(!SymbolInfoTick(_Symbol, t))
+      return("");
+   bool choPhep = (TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) != 0 && MQLInfoInteger(MQL_TRADE_ALLOWED) != 0);
+   string lyDo = g_lyDo;
+   if(gd == "BO" && lyDo == "")
+      lyDo = "Giá không ra khỏi vùng";
+   string s = "{\"v\":\"" + PHIEN_BAN + "\",\"login\":\"" + IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN)) + "\",\"symbol\":" + Chu(_Symbol);
+   s += ",\"demo\":" + string(AccountInfoInteger(ACCOUNT_TRADE_MODE) != ACCOUNT_TRADE_MODE_REAL ? "true" : "false");
+   s += ",\"algo\":" + string(choPhep ? "true" : "false") + ",\"clock\":" + Chu(TenDongHo(g_dh)) + ",\"risk\":" + So(InpRuiRo, 2);
+   s += ",\"brake\":" + string(g_phanh ? "true" : "false") + ",\"spread\":" + So(t.ask - t.bid, 3);
+   s += ",\"balance\":" + So(AccountInfoDouble(ACCOUNT_BALANCE), 2) + ",\"currency\":" + Chu(AccountInfoString(ACCOUNT_CURRENCY));
+   s += ",\"day\":\"" + TenNgay(g_ngay) + "\",\"phase\":\"" + gd + "\",\"why\":" + Chu(lyDo) + ",\"side\":" + IntegerToString(g_huong);
+   s += ",\"last\":" + So(g_dongTruoc, 2) + ",\"ref\":" + So(g_dong100, 2) + ",\"hi\":" + So(g_cao, 2) + ",\"lo\":" + So(g_thap, 2);
+
+   ulong ve = TimViThe(), cho = TimLenhCho();
+   if(ve > 0 && PositionSelectByTicket(ve))
+     {
+      s += ",\"order\":{\"price\":" + So(PositionGetDouble(POSITION_PRICE_OPEN), 2) + ",\"sl\":" + So(PositionGetDouble(POSITION_SL), 2) + ",\"lot\":" + So(PositionGetDouble(POSITION_VOLUME), 2);
+      s += ",\"t\":" + IntegerToString(NYSangUTC(SanSangNY((long)PositionGetInteger(POSITION_TIME), g_dh))) + ",\"profit\":" + So(PositionGetDouble(POSITION_PROFIT), 2) + "}";
+     }
+   else if(cho > 0 && OrderSelect(cho))
+      s += ",\"order\":{\"price\":" + So(OrderGetDouble(ORDER_PRICE_OPEN), 2) + ",\"sl\":" + So(OrderGetDouble(ORDER_SL), 2) + ",\"lot\":" + So(OrderGetDouble(ORDER_VOLUME_CURRENT), 2) + ",\"t\":0,\"profit\":0}";
+
+   s += ",\"trades\":[";
+   int tu = MathMax(0, g_n - 40);
+   for(int i = tu; i < g_n; i++)
+     {
+      s += (i > tu ? ",{" : "{") + string("\"d\":\"") + TenNgay(g_kNgay[i]) + "\",\"side\":" + IntegerToString(g_kHuong[i]) + ",\"lot\":" + So(g_kLot[i], 2);
+      s += ",\"en\":" + So(g_kVao[i], 2) + ",\"sl\":" + So(g_kSl[i], 2) + ",\"ex\":" + So(g_kRa[i], 2) + ",\"r\":" + So(g_kR[i], 4) + ",\"money\":" + So(g_kTien[i], 2);
+      s += ",\"ti\":" + IntegerToString(NYSangUTC(SanSangNY(g_kLuc[i], g_dh))) + ",\"to\":" + IntegerToString(NYSangUTC(SanSangNY(g_kLucRa[i], g_dh))) + "}";
+     }
+   return(s + "]}");
+  }
+
+void GuiApp()
+  {
+   if(g_tester || g_key == "" || g_ngay < 0)
+      return;
+   ulong bay = GetTickCount64();
+   int phut = (int)((SanSangNY((long)TimeTradeServer(), g_dh) - g_ngay * 86400) / 60);
+   // Lúc sắp đặt lệnh thì không gửi gì, để không làm chậm lệnh dù chỉ một giây
+   if(phut >= PHUT_HET - 1 && phut < PHUT_HET + 1 && !g_daDat && !g_xong)
+      return;
+   if(g_loiMang > 0 && bay - g_guiLuc < (ulong)MathMin(300, 15 * g_loiMang) * 1000)
+      return;
+
+   string dau = IntegerToString(g_ngay) + "|" + IntegerToString((long)TimViThe()) + "|" + IntegerToString((long)TimLenhCho()) + "|" + IntegerToString(g_daDat ? 1 : 0) + IntegerToString(g_xong ? 1 : 0) + IntegerToString(g_coVung ? 1 : 0) + "|" + g_lyDo;
+   bool doi = (dau != g_dau);
+   ulong nhip = (phut >= PHUT_DAU - 60 && phut <= PHUT_DONG + 10) ? 20000 : 60000;
+   if(!doi && g_guiLuc > 0 && bay - g_guiLuc < nhip)
+      return;
+   if(doi || g_docLuc == 0 || bay - g_docLuc > 600000)
+     {
+      DocKetQua();
+      g_docLuc = bay;
+     }
+   string goi = TaoGoi(GiaiDoan(phut));
+   if(goi == "")
+      return;
+
+   char duLieu[], ketQua[];
+   string dauVe = "";
+   int dai = StringToCharArray(goi, duLieu, 0, WHOLE_ARRAY, CP_UTF8);
+   ArrayResize(duLieu, MathMax(0, dai - 1));
+   ResetLastError();
+   int ma = WebRequest("POST", DIA_CHI + "/api/daily/bot", "Content-Type: application/json\r\nX-Mt5-Key: " + g_key + "\r\n", 4000, duLieu, ketQua, dauVe);
+   int loi = GetLastError();
+   g_guiLuc = GetTickCount64();
+   if(ma >= 200 && ma < 300)
+     {
+      if(g_loiMang != 0 || g_dau == "")
+         Print("Đã nối với app, kết quả sẽ hiện ở trang Bot.");
+      g_loiMang = 0;
+      g_dau = dau;
+      g_appNoi = "Đã nối với app";
+      return;
+     }
+   string chu = "App trả mã " + IntegerToString(ma) + ", sẽ tự thử lại";
+   if(ma == -1 && loi == 4014)
+      chu = "MT5 chưa cho gửi lên app. Tools > Options > Expert Advisors > Allow WebRequest, thêm " + DIA_CHI;
+   else if(ma == -1)
+      chu = "Chưa gửi được lên app (lỗi " + IntegerToString(loi) + "), sẽ tự thử lại";
+   else if(ma == 401)
+      chu = "Key của app sai hoặc đã bị thay. Nhấn F7 > Inputs để dán lại";
+   if(g_loiMang == 0 || chu != g_appNoi)
+      Print(chu);
+   g_appNoi = chu;
+   g_loiMang++;
+  }
+
 //+------------------------------------------------------------------+

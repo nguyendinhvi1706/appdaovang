@@ -14,6 +14,8 @@ export type Today = {
   trend: { side: 1 | -1 | 0; last: number; ref: number; refDate: string } | null;
   size: { capital: number; from: 'nhap' | 'mt5' | null; riskPct: number; lot: number; loss: number; minPct: number; ready: boolean };
   prefs: Prefs;
+  /** Bot phiên Mỹ trong MT5, null nếu chưa nối */
+  bot: { online: boolean; ageSec: number; state: string; live: { algo: boolean; phase: string } } | null;
   score: { from: string; trades: LogTrade[]; skips: number; sum: number; dd: number; stop: boolean; why: string | null; minJudge: number; expect: { mean: number; sd: number; trades: number; maxDD: number } };
 };
 

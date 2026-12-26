@@ -55,6 +55,7 @@ function Screen({ d, now, err, onChange }: { d: Today; now: number; err: string;
         <h1 className={`text-[1.75rem] leading-[1.15] font-bold tracking-tight tabular-nums ${h.tone ?? ''}`}>{h.title}</h1>
         <p className="mt-2 text-gray-400 leading-relaxed">{h.sub}</p>
       </header>
+      {d.bot && <BotLine b={d.bot} />}
       {(err || d.feedError) && <p className="text-sm text-amber-300">{d.feedError ?? 'Mất kết nối máy chủ, số liệu có thể đã cũ'}.</p>}
       {stop && <p className="rounded-xl border border-red-500/50 bg-red-500/10 px-4 py-3 text-sm">Luật này đã bị ngừng: {d.score.why}. Phần dưới chỉ để theo dõi, đừng vào lệnh.</p>}
 
@@ -70,6 +71,18 @@ function Screen({ d, now, err, onChange }: { d: Today; now: number; err: string;
       <LiveRecord score={d.score} />
       <Why d={d} />
     </>
+  );
+}
+
+/** Bot trong MT5 đang làm gì, để biết có phải tự đặt lệnh không */
+function BotLine({ b }: { b: NonNullable<Today['bot']> }) {
+  const ok = b.online && b.live.algo;
+  return (
+    <Link href="/bot#phien-my" className="flex min-h-[2.75rem] items-center gap-2 text-sm hover:text-gray-100">
+      <span className={`h-2 w-2 shrink-0 rounded-full ${ok ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+      <span className={`min-w-0 flex-1 ${ok ? 'text-gray-300' : 'text-amber-200'}`}>{b.online ? `Bot: ${b.state}.` : `Bot ngoại tuyến ${left(b.ageSec)}, bạn phải tự đặt lệnh.`}</span>
+      <span className="shrink-0 text-accent">So lệnh</span>
+    </Link>
   );
 }
 
