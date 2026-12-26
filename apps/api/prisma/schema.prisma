@@ -285,3 +285,47 @@ model HealthEvent {
   @@index([key])
   @@index([lastAt])
 }
+
+/// Mỗi lượt chạy của các agent phân tích một dòng. Chỉ có số liệu thị trường, không có gì của riêng người dùng nào.
+model AgentRun {
+  id        String      @id @default(cuid())
+  trigger   String      // LICH: theo giờ | TAY: có người bấm | DAU: lượt đầu khi chưa có gì
+  slot      String?     @unique // "2026-12-28 13:30 #1". Hai máy chủ chạy chồng nhau lúc cập nhật app thì chỉ một bên ghi được.
+  status    String      // CHAY | XONG | LOI
+  asOf      DateTime?   // số liệu tính tới lúc này
+  verdict   String?     // DAT | CANH_BAO | CHAN
+  lean      Int?        // 1 nghiêng tăng, -1 nghiêng giảm, 0 không nghiêng
+  level     String?     // THAP | VUA | CAO
+  price     Float?
+  text      String?
+  error     String?
+  ms        Int?
+  version   String      // bản code đã chạy
+  startedAt DateTime    @default(now())
+  endedAt   DateTime?
+  steps     AgentStep[]
+
+  @@index([startedAt])
+}
+
+/// Nhật ký từng bước của một lượt: ai chạy, nhận gì, trả gì, mất bao lâu, gọi AI bao nhiêu
+model AgentStep {
+  id        String   @id @default(cuid())
+  runId     String
+  run       AgentRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  n         Int      // thứ tự trong lượt
+  agent     String   // data | technical | validation
+  version   String
+  status    String   // OK | THIEU | LOI | BO_QUA
+  attempts  Int
+  startedAt DateTime
+  ms        Int
+  calls     Int      @default(0) // số lần gọi AI
+  tokens    Int      @default(0)
+  input     Json?
+  output    Json?
+  issues    Json
+  error     String?
+
+  @@unique([runId, n])
+}

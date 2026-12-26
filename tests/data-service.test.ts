@@ -4,7 +4,7 @@ import { gzipSync } from 'zlib';
 import { ComputeService } from '../apps/api/src/compute/compute.service';
 import { readPart } from '../apps/api/src/data/history';
 import { isOpen, session } from '../apps/api/src/data/calendar';
-import { group, Tf } from '../apps/api/src/data/frames';
+import { closedBy, group, READ, Tf } from '../apps/api/src/data/frames';
 import { decode } from '../apps/api/src/data/block';
 import { DataService } from '../apps/api/src/data/data.service';
 import { IncidentLog } from '../apps/api/src/data/incidents';
@@ -147,6 +147,31 @@ const open = (db: ReturnType<typeof fakeDb>) => db.events.filter((e) => !e.resol
   const old = await t.svc.bars('15m', 200, live.bars[0][0]);
   ok(old.bars.length === 200 && old.bars[199][0] < live.bars[0][0] && old.ind.ema200.every((x: any) => x != null), 'kéo về quá khứ lấy được đoạn liền trước');
 
+  // Nến cho các agent: chỉ nến đã đóng hẳn, và biết mình có số liệu tới lúc nào
+  const calmClock = clock, truthOf = (t: number, tf: Tf, n: number) => closedBy(group(cut(0, t), tf), tf, t).slice(-n), sameAll = (f: any, t: number, n: number) => READ.every((tf) => same(f[tf], truthOf(t, tf, n)));
+  clock = at('2027-01-05T06:31:20'); const fresh1 = await t.svc.closed(clock - 60, 300), six30 = at('2027-01-05T06:30:00');
+  ok(fresh1.at === six30 && fresh1.late === 0 && fresh1.stored && sameAll(fresh1.frames, six30, 300), 'lúc 13:31: đủ 300 nến mỗi khung, tính tới đúng 13:30');
+  // Hai agent con cùng hỏi giá một lúc khi bản đang có đã cũ: chờ chung một câu trả lời, không ai cầm bản cũ
+  clock = at('2027-01-05T07:46:10'); const once = t.src.st.live, quick = t.src.market.spotCandles5m; t.src.market.spotCandles5m = async () => { await new Promise((r) => setTimeout(r, 30)); return quick(); };
+  const [gapNow, both] = await Promise.all([t.svc.cross(), t.svc.closed(clock - 60, 300)]); t.src.market.spotCandles5m = quick;
+  ok(both.late === 0 && both.at === at('2027-01-05T07:45:00') && gapNow && !gapNow.far && t.src.st.live === once + 1, 'hỏi giá hai lần cùng lúc: chỉ gọi nguồn một lần và cả hai đều nhận bản mới');
+  // Bản đang có mới 100 giây tuổi nhưng lấy trước lúc nến đóng: vẫn phải hỏi lại
+  clock = at('2027-01-05T07:59:30'); await t.svc.cross(); clock = at('2027-01-05T08:01:10'); const edge8 = await t.svc.closed(clock - 60, 300);
+  ok(edge8.late === 0 && edge8.at === at('2027-01-05T08:00:00') && sameAll(edge8.frames, edge8.at, 300), 'bản giá lấy trước khi nến đóng thì không dùng, dù còn mới');
+  t.svc.feed.at = t.svc.feed.tried = 0;
+  // Nguồn chết ngay sau khi gửi bản 13:42: nến 13:40 mới chạy được 2 phút, không được coi là đã đóng
+  clock = at('2027-01-05T06:42:00'); await t.svc.closed(clock - 60, 300); t.src.st.dead = true; clock = at('2027-01-05T06:47:00');
+  const partial = await t.svc.closed(clock - 60, 300);
+  ok(partial.at === six30 && partial.late === 600 && sameAll(partial.frames, six30, 300), 'nguồn chết giữa cây nến: lùi về 13:30, không dùng cây nến mới chạy dở');
+  t.src.st.dead = false; t.src.st.late = 50 * 60; clock = at('2027-01-05T08:01:30');
+  const slow = await t.svc.closed(clock - 60, 300);
+  ok(slow.at === at('2027-01-05T07:00:00') && slow.late >= 45 * 60 && sameAll(slow.frames, slow.at, 300), 'nguồn trễ 50 phút: tính tới lúc còn đủ nến và báo trễ bao lâu');
+  t.src.st.late = 0; clock = calmClock; const asks = t.src.st.live, pastAt = at('2026-11-18T15:07:00'), past1 = await t.svc.closed(pastAt, 300);
+  ok(past1.at === at('2026-11-18T15:00:00') && t.src.st.live === asks && sameAll(past1.frames, past1.at, 300), 'chạy lại một ngày cũ: chỉ đọc kho, không hỏi nguồn giá, không lấy nến nào về sau');
+  clock = at('2027-01-03T05:00:00'); const sun = await t.svc.closed(clock - 60, 300);
+  ok(sun.late === 0 && sun.at === at('2027-01-03T04:45:00') && sun.frames['1d'].at(-1)!.time === at('2026-12-31T00:00:00'), 'cuối tuần: không coi là trễ, nến ngày cuối cùng đã đóng vẫn được tính');
+  clock = calmClock; t.svc.feed.at = t.svc.feed.tried = 0;
+
   // Các kiểu nghỉ
   const say = async (iso: string) => { clock = at(iso); const x: any = await t.svc.status(); return [x.open, x.why, new Date(x.next * 1000).toISOString().slice(0, 16)].join(' '); };
   const keepClock = clock, prevOf = async () => (await t.svc.status()).prev, eve = (d: string) => group(cut(0, session(at(`${d}T00:00:00`) / 86400)!.close), '1d').pop()!.close;
@@ -172,6 +197,8 @@ const open = (db: ReturnType<typeof fakeDb>) => db.events.filter((e) => !e.resol
   await t.svc.setOff(true);
   const calls2 = t.src.st.calls; clock += 3 * 86400; await t.tick();
   ok(t.src.st.calls === calls2 && t.svc.brief().kho === 'TAT' && (await t.svc.forBacktest('XAUUSD', '1h', 1000)) === null && (await t.svc.bars('1h', 100)).more === false, 'tắt công tắc: app chạy như trước khi có kho, không ghi gì nữa');
+  const bare = await t.svc.closed(clock - 60, 300);
+  ok(!bare.stored && READ.every((tf) => bare.frames[tf].length > 0 && bare.frames[tf].length <= 300), 'kho đang tắt: agent vẫn có nến lấy thẳng từ nguồn, và biết là ngoài kho');
   const again = boot(t.db, t.src); await again.svc.status();
   ok(again.svc.brief().kho === 'TAT', 'khởi động lại vẫn nhớ là đang tắt');
   await again.svc.setOff(false); await again.tick();

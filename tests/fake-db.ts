@@ -21,7 +21,24 @@ export function fakeDb() {
       deleteMany: async () => { write(); },
     },
   };
+  // Sổ của các agent
+  const runs: any[] = [], steps: any[] = [], newest = (l: any[]) => [...l].sort((a, b) => +b.startedAt - +a.startedAt), full = (r: any, include?: any) => (r ? { ...r, ...(include?.steps ? { steps: steps.filter((s) => s.runId === r.id).sort((a, b) => a.n - b.n).map((s) => ({ ...s })) } : {}) } : null);
+  prisma.agentRun = {
+    findMany: async ({ take }: any) => { up(); st.reads++; return newest(runs).slice(0, take).map((r) => ({ ...r })); },
+    findFirst: async ({ where, include }: any) => { up(); st.reads++; return full(newest(runs).find((r) => r.status === where.status), include); },
+    findUnique: async ({ where, include }: any) => { up(); st.reads++; return full(runs.find((r) => r.id === where.id), include); },
+    create: async ({ data }: any) => {
+      write();
+      if (data.slot && runs.some((r) => r.slot === data.slot)) throw Object.assign(new Error('trùng mốc'), { code: 'P2002' });
+      const r = { id: `r${++id}`, slot: null, asOf: null, verdict: null, lean: null, level: null, price: null, text: null, error: null, ms: null, endedAt: null, ...data, slot: data.slot ?? null };
+      runs.push(r);
+      return { ...r };
+    },
+    update: async ({ where, data }: any) => { write(); return { ...Object.assign(runs.find((r) => r.id === where.id), data) }; },
+    deleteMany: async ({ where }: any) => { write(); for (let i = runs.length - 1; i >= 0; i--) if (runs[i].startedAt < where.startedAt.lt) runs.splice(i, 1); },
+  };
+  prisma.agentStep = { create: async ({ data }: any) => { write(); const s = JSON.parse(JSON.stringify(data)); steps.push({ input: null, output: null, ...s, startedAt: new Date(data.startedAt) }); return s; } };
   /** Toàn bộ nến trong database, để so hai lần nạp với nhau */
   const dump = () => [...blocks.values()].sort((a, b) => (a.tf + a.start < b.tf + b.start ? -1 : 1)).map((r) => `${r.tf}:${r.start}:${r.n}:${r.first}:${r.last}:${r.data.toString('base64')}`).join('\n');
-  return { prisma, blocks, settings, events, st, dump };
+  return { prisma, blocks, settings, events, runs, steps, st, dump };
 }

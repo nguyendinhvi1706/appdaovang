@@ -12,6 +12,8 @@ import { MarketModule } from './market/market.module';
 import { MarketService } from './market/market.service';
 import { DataModule } from './data/data.module';
 import { DataService } from './data/data.service';
+import { AgentsModule } from './agents/agents.module';
+import { AgentsService } from './agents/agents.service';
 import { AiModule } from './ai/ai.module';
 import { DailyModule } from './daily/daily.module';
 import { SmcModule } from './smc/smc.module';
@@ -23,13 +25,13 @@ import { TelegramModule } from './telegram/telegram.module';
 /** Máy chủ còn sống không và đang chạy bản code nào. Không chạm database để không đánh thức Neon. */
 @Controller('health')
 class HealthController {
-  constructor(private market: MarketService, private data: DataService) {}
+  constructor(private market: MarketService, private data: DataService, private agents: AgentsService) {}
 
   @Get()
   health() {
     // Render miễn phí cho 512 MB, quá mức đó là máy chủ bị tắt ngang. dinh: mức cao nhất từ lúc khởi động.
     const ramMB = { nay: Math.round(process.memoryUsage.rss() / 1048576), dinh: Math.round(process.resourceUsage().maxRSS / 1024) };
-    return { ok: true, version: (process.env.RENDER_GIT_COMMIT ?? 'local').slice(0, 7), upMinutes: Math.round(process.uptime() / 60), ramMB, news: this.market.newsStatus(), data: this.data.brief() };
+    return { ok: true, version: (process.env.RENDER_GIT_COMMIT ?? 'local').slice(0, 7), upMinutes: Math.round(process.uptime() / 60), ramMB, news: this.market.newsStatus(), data: this.data.brief(), agent: this.agents.brief() };
   }
 }
 
@@ -47,6 +49,7 @@ class HealthController {
     JournalModule,
     MarketModule,
     DataModule,
+    AgentsModule,
     AiModule,
     DailyModule,
     SmcModule,

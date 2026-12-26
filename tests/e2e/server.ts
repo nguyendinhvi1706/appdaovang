@@ -101,9 +101,10 @@ globalThis.fetch = (async (input: any, o?: RequestInit) => {
 
 (async () => {
   const { PrismaClient } = need('@prisma/client'), db = new PrismaClient();
-  for (const t of ['storedFile', 'marketItem', 'sharedItem', 'journalEntry', 'aiSetup', 'thesisLog', 'candleBlock', 'healthEvent', 'appSetting', 'user']) await db[t].deleteMany();
+  for (const t of ['agentRun', 'storedFile', 'marketItem', 'sharedItem', 'journalEntry', 'aiSetup', 'thesisLog', 'candleBlock', 'healthEvent', 'appSetting', 'user']) await db[t].deleteMany();
   await db.$disconnect();
   // Kho nến đợi 45 giây rồi mới làm việc để nhường lúc máy chủ khởi động. Ở đây thì làm ngay.
   need('./dist/data/data.service.js').DataService.prototype.onApplicationBootstrap = function () { const run = () => this.tick().catch(console.error); this.timers = [setTimeout(run, 300), setInterval(run, 1000)]; };
+  need('./dist/agents/agents.service.js').AgentsService.prototype.onApplicationBootstrap = function () { this.timers = [setInterval(() => this.tick().catch(console.error), 1000)]; };
   need('./dist/main.js');
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -145,3 +145,13 @@ export async function llmChat(
 export function currentModel(): string {
   return workingModel ?? cfg().model;
 }
+
+/** Nhờ AI viết một đoạn ngắn. Hỏng thì trả null để nơi gọi dùng đoạn viết sẵn. */
+export async function ask(kind: AiKind, messages: LlmMessage[], temperature = 0.3): Promise<string | null> {
+  try {
+    return (await llmChat(kind, messages, { temperature })).content;
+  } catch (e) {
+    logger.warn(`AI không viết được đoạn ${kind}: ${e instanceof Error ? e.message : e}`);
+    return null;
+  }
+}

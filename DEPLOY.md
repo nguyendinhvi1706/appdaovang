@@ -85,6 +85,14 @@ Xem tiến độ ở trang **Thị trường**, hoặc mở `https://<địa ch�
 
 Muốn bỏ kho nến thì tắt công tắc “Dùng kho nến” ở trang Thị trường. Muốn xoá hẳn thì quay lại bản code cũ rồi chạy ba dòng SQL ghi ở đầu file `apps/api/prisma/migrations/20261226140000_data_store/migration.sql`.
 
+## Agent phân tích
+
+Không phải làm gì thêm. Khoảng 90 giây sau khi cập nhật, nếu chưa có lượt nào thì máy chủ tự chạy một lượt, sau đó chạy lúc 13:30 và 21:00 mỗi ngày giao dịch. Agent dùng chung số liệu đã có nên mỗi lượt chỉ tốn một, hai lượt gọi Twelve Data và chừng 6 KB database.
+
+Xem ở trang **Agent**, hoặc mục `agent` của `/api/health`: `trangThai` là `XONG` hay `LOI`, `ketQua` là `DAT`, `CANH_BAO` hay `CHAN`, `giay` là thời gian chạy. Đo trên máy bị ép còn 0,1 CPU: lượt đầu 3,2 giây, các lượt sau 1 giây.
+
+Muốn dừng thì tắt công tắc “Cho agent chạy” ở trang Agent. Muốn xoá hẳn thì quay lại bản code cũ rồi chạy ba dòng SQL ghi ở đầu file `apps/api/prisma/migrations/20261227040000_agent_runs/migration.sql`.
+
 ## Giữ máy chủ luôn thức
 
 Không phải làm gì thêm. Render miễn phí tắt máy sau 15 phút không có ai gọi, nên máy chủ tự gọi chính nó mỗi 9 phút, và GitHub Actions (`keepalive.yml`) gọi thêm mỗi 10 phút để dự phòng.

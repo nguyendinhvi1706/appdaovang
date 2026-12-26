@@ -3,7 +3,7 @@ import { Candle } from '../market/market.service';
 import { dealingRange, detectEqualLevels, detectStructure, detectSwings, Swing } from '../smc/smc.engine';
 
 /**
- * Mô phỏng CHÍNH XÁC logic vào lệnh của tính năng "Setup lệnh" (AiService.createSetup) để chạy
+ * Mô phỏng CHÍNH XÁC logic vào lệnh của tính năng "Setup lệnh" (ai/setup-maker.ts) để chạy
  * backtest khách quan trên dữ liệu lịch sử — thứ mà các chiến lược backtest cũ (ema_cross, smc_bos...)
  * KHÔNG làm được vì chúng dùng công thức entry/SL/TP hoàn toàn khác với logic đang chạy thật.
  *

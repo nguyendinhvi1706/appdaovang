@@ -1,11 +1,12 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy, ServiceUnavailableException } from '@nestjs/common';
+import { publicError } from '../common/public-error';
 import { ComputeService, Stopped } from '../compute/compute.service';
 import { ny, RANGE_END, RANGE_START } from '../daily/us-open';
 import { Candle, MarketService, TD_LIMIT } from '../market/market.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { Block, STORED, Stored } from './block';
 import { currentOrNext, DAY, dayOf, dayStart, dayText, holiday, isOpen, lastClosed, session } from './calendar';
-import { group, STEP, Tf } from './frames';
+import { closedBy, Frames, group, READ, STEP, Tf } from './frames';
 import type { Packs, PartReport } from './history';
 import { IncidentLog } from './incidents';
 import { compare, inspect, Inspection, lateBy } from './quality';
@@ -17,6 +18,8 @@ const LOAD = 'data:load', NIGHT = 'data:night', OFF = 'data:off', VERSION = 1;
 const RETRY = 30 * 60, CHECK_EVERY = 30 * 60, LATE = 15 * 60;
 /** Dùng quá mức này thì trang Thị trường lấy giá thưa lại, chừa lượt gọi cho luật phiên Mỹ */
 const TD_SAVE = 550;
+/** Đọc dư vài nến, để bỏ nến chưa đóng rồi vẫn còn đủ số cần. Có đủ thì chạy lúc đó hay chạy lại về sau mới ra cùng một dãy nến. */
+const SPARE = 12;
 
 type Loading = { state: 'CHO' | 'NAP' | 'XONG' | 'LOI'; step: number; total: number; label: string; part: number; error?: string };
 /** seam: Twelve Data khớp với nến lịch sử tới đâu ở đoạn hai bên cùng có */
@@ -42,6 +45,7 @@ export class DataService implements OnApplicationBootstrap, OnModuleDestroy {
   private wait = { load: 0, night: 0, check: 0 };
   private tries = 0;
   private feed: Feed = { raw: [], bars: [], at: 0, tried: 0, error: null };
+  private pulling: Promise<Feed> | null = null;
   private memo = new Map<string, { until: number; data: Promise<unknown> }>();
 
   constructor(
@@ -179,14 +183,15 @@ export class DataService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   // ---------- Giá đang chạy ----------
-  /** Nến 5 phút mới nhất, dùng chung bộ nhớ đệm với luật phiên Mỹ nên không tốn thêm lượt khi phiên đang chạy */
-  private async live(now: number): Promise<Feed> {
+  /** Nến 5 phút mới nhất, dùng chung bộ nhớ đệm với luật phiên Mỹ nên không tốn thêm lượt khi phiên đang chạy. since: cần bản lấy từ lúc này trở đi. */
+  private live(now: number, since = 0): Promise<Feed> {
+    if (this.pulling) return this.pulling; // đang hỏi dở thì chờ chung câu trả lời, đừng dùng bản cũ
     const max = !isOpen(now) ? 3600 : this.market.tdUsed() > TD_SAVE ? 900 : 120;
-    if (now - this.feed.at < max || now - this.feed.tried < 60) return this.feed;
+    if ((now - this.feed.at < max && this.feed.at >= since) || now - this.feed.tried < 60) return Promise.resolve(this.feed);
     this.feed.tried = now;
-    const raw = await this.market.spotCandles5m(SYMBOL).catch(() => null);
-    this.feed = raw?.length ? { raw, bars: inspect(raw, '5m', raw[0].time, now + 300).clean, at: now, tried: now, error: null } : { ...this.feed, error: 'Twelve Data không trả nến' };
-    return this.feed;
+    this.pulling = this.market.spotCandles5m(SYMBOL).catch(() => null).then((raw) => (this.feed = raw?.length
+      ? { raw, bars: inspect(raw, '5m', raw[0].time, now + 300).clean, at: now, tried: now, error: null } : { ...this.feed, error: 'Twelve Data không trả nến' }));
+    return this.pulling.finally(() => { this.pulling = null; });
   }
 
   /** Soát nguồn giá lúc thị trường mở: còn sống không, có trễ không, có khớp nguồn thứ hai không */
@@ -212,6 +217,38 @@ export class DataService implements OnApplicationBootstrap, OnModuleDestroy {
     if (!last || !spot || late > 300) return null;
     const pct = Math.abs(last.close / spot - 1) * 100, usual = f.bars.slice(-24).reduce((s, c) => s + c.high - c.low, 0) / 24 / spot * 100;
     return { pct: Math.round(pct * 1000) / 1000, far: pct > Math.max(0.2, usual * 3) };
+  }
+
+  // ---------- Cho các agent ----------
+  /** Kho đã nạp xong, đang tắt hoặc bị lỗi, tức là không còn gì để chờ */
+  get settled() { return this.off || this.loading.state === 'XONG' || this.loading.state === 'LOI'; }
+
+  /**
+   * Nến của bốn khung, chỉ gồm nến đã đóng hẳn trước hoặc đúng lúc `until`. Chạy lúc này hay chạy lại một ngày cũ đều đi cùng đường này,
+   * nên kiểm thử được là không có nến tương lai lọt vào.
+   * at: lúc mà số liệu có đủ, làm tròn xuống 15 phút. Nguồn giá tới trễ thì at lùi lại, late là số giây bị trễ.
+   */
+  async closed(until: number, n: number): Promise<{ at: number; late: number; stored: boolean; frames: Frames }> {
+    const M5 = STEP['5m'], M15 = STEP['15m'], edge = Math.floor(until / M15) * M15;
+    const each = async (get: (tf: keyof Frames) => Candle[] | Promise<Candle[]>) => Object.fromEntries(await Promise.all(READ.map(async (tf) => [tf, await get(tf)]))) as Frames;
+    let raw: Frames | null = null, end = 0;
+    if (await this.usable()) try {
+      const from = dayStart(dayOf((await this.store.extent('5m'))!.to) + 1); // kho luôn dừng ở cuối một ngày giao dịch, phần sau đó lấy từ nguồn giá
+      const f = edge > from ? await this.live(Date.now() / 1000, edge) : null, fresh = f ? f.bars.filter((c) => c.time >= from && c.time + M5 <= Math.min(edge, f.at)) : [];
+      raw = await each(async (tf) => (await this.store.tail(tf, n + SPARE, edge)).concat(group(fresh, tf)));
+      const [prev, last] = [null, null, ...(await this.store.tail('5m', 2, edge)), ...fresh].slice(-2); // chạy lại quá khứ cũng xét hai nến 5 phút cuối, y như lúc đó đã xét
+      // Nguồn đang trễ thì nến cuối nó gửi có thể còn chạy dở, mà nhìn vào không biết được, nên bỏ
+      if (last) end = (prev && lateBy(last.time, M5, edge) ? prev : last).time + M5;
+    } catch (e: any) { this.log.warn(`Không đọc được kho cho agent, lấy thẳng từ nguồn: ${e?.message ?? e}`); }
+    const stored = !!raw, all = raw ?? (await each((tf) => this.market.candles(SYMBOL, tf))), m15 = closedBy(all['15m'], '15m', edge);
+    end ||= m15.length ? m15[m15.length - 1].time + M15 : 0;
+    const late = lateBy(end - M5, M5, edge), at = late ? Math.floor(end / M15) * M15 : edge;
+    return { at, late, stored, frames: await each((tf) => closedBy(all[tf], tf, at).slice(-n)) };
+  }
+  /** Giá nến đang lệch nguồn thứ hai bao nhiêu phần trăm. null khi thị trường nghỉ hoặc thiếu một bên. */
+  async cross() {
+    const now = Date.now() / 1000, f = await this.live(now), last = f.bars[f.bars.length - 1], q: any = last && isOpen(now) ? await this.market.quote(SYMBOL).catch(() => null) : null;
+    return q?.source === 'swissquote' ? this.gap(f, q.price, lateBy(last.time, STEP['5m'], now)) : null;
   }
 
   // ---------- Cho giao diện ----------
@@ -294,7 +331,7 @@ export class DataService implements OnApplicationBootstrap, OnModuleDestroy {
   brief() {
     const l = this.loading;
     return {
-      kho: this.off ? 'TAT' : l.state === 'NAP' ? `NAP ${l.step}/${l.total} ${Math.round(l.part * 100)}%` : l.state === 'LOI' ? `LOI ${l.error}` : l.state,
+      kho: this.off ? 'TAT' : l.state === 'NAP' ? `NAP ${l.step}/${l.total} ${Math.round(l.part * 100)}%` : l.state === 'LOI' ? `LOI ${publicError(l.error ?? '')}` : l.state,
       ghiToi: this.night ? dayText(this.night.day) : null, chatLuong: this.night?.score ?? null, noi: this.night?.seam ?? null, luotGia: this.market.tdUsed(),
     };
   }

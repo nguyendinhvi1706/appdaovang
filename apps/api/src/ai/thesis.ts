@@ -12,7 +12,8 @@ import { atr } from './indicators';
  */
 
 export type Dir = 'BULL' | 'BEAR'; // BULL = luận điểm "vàng tăng", BEAR = "vàng giảm"
-export type Factor = { key: string; name: string; state: string; score: number; detail: string; weight?: number; editable?: boolean };
+/** score: điểm tính theo chiều luận điểm đang chọn. lean: nghiêng về phía nào của vàng (dương là có lợi), không phụ thuộc luận điểm. */
+export type Factor = { key: string; name: string; state: string; score: number; detail: string; weight?: number; editable?: boolean; lean?: number };
 /** Lực không nhạy lãi suất (địa chính trị, NHTW mua vàng, năng lượng…) — người dùng tự đánh giá */
 export type NonRateForce = { dir: 'SUPPORT' | 'PRESSURE' | 'NONE'; note: string; setAt: string; expiresAt: string };
 export type Sweep = {
@@ -259,7 +260,7 @@ export function buildThesis(input: {
   const grade: Thesis['grade'] = !dir || total <= 0 ? 'KHÔNG CÓ LUẬN ĐIỂM' : total >= 4 ? 'MẠNH' : 'TRUNG BÌNH';
   const sgn = dir === 'BULL' ? -1 : 1;
 
-  const factors: Factor[] = raw.map((f) => ({ key: f.key, name: f.name, state: f.state, score: dir ? f.bear * f.weight * sgn : 0, detail: f.detail, weight: f.weight, editable: f.editable }));
+  const factors: Factor[] = raw.map((f) => ({ key: f.key, name: f.name, state: f.state, score: dir ? f.bear * f.weight * sgn : 0, detail: f.detail, weight: f.weight, editable: f.editable, lean: 0 - f.bear * f.weight }));
   factors.push({
     key: 'sweep', name: 'Sweep + CHoCH/BOS (tham khảo — không tính điểm)',
     state: !sweep ? 'Chưa có' : sweepValid ? `Có — quét ${sweep.side} rồi ${sweep.confirm!.type} ${sweep.confirm!.tf}` : !sweep.closeBack ? 'Chưa — chỉ có bóng nến, chưa đóng cửa quay lại' : !sweep.confirm ? 'Chưa — chưa có CHoCH/BOS xác nhận' : 'Quá cũ (>48h)',

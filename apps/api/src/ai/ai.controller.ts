@@ -2,7 +2,8 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Request, UseG
 import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Limiter } from '../common/limit';
-import { AiService, ChatMessage } from './ai.service';
+import { AiService } from './ai.service';
+import type { ChatMessage } from './chat-desk';
 
 class ChatDto {
   @IsArray() @ArrayMaxSize(60)

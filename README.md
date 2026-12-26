@@ -42,7 +42,7 @@ pnpm dev
 ## Kiểm thử
 
 ```bash
-# Bài kiểm tra tính toán, không cần database hay mạng (khoảng 40 giây)
+# Bài kiểm tra tính toán, không cần database hay mạng (khoảng một phút)
 pnpm test
 
 # Mở mọi trang trên trình duyệt thật, cỡ điện thoại và máy tính.
@@ -72,6 +72,26 @@ Module `apps/api/src/data` giữ nến XAUUSD từ 05/2012 và lo mọi việc q
 - Nến nằm theo khối, mỗi dòng khoảng 2.800 nến nén lại, cả kho chừng 18 MB (`block.ts`, `store.ts`).
 
 Tắt công tắc “Dùng kho nến” ở trang Thị trường thì mọi trang quay về lấy nến thẳng từ nguồn như trước.
+
+## Phân tích và agent
+
+Module `apps/api/src/analysis` đọc thị trường: xu hướng, động lượng, cấu trúc, vĩ mô, biến động, những chỗ ngược nhau và mức chắc chắn. Toàn hàm thuần, không gọi AI: cùng số liệu thì luôn ra cùng kết quả. Các con số app trích dẫn về chính nó nằm ở `measured.ts`, đổi cách tính thì phải đo lại.
+
+Module `apps/api/src/agents` chạy ba agent nối tiếp vào 13:30 và 21:00 giờ Việt Nam mỗi ngày giao dịch, và khi có người bấm (tối đa 3 lượt mỗi ngày):
+
+| Agent | Việc | Hạn giờ |
+| --- | --- | --- |
+| Dữ liệu (`data.agent.ts`) | Lấy nến bốn khung và vĩ mô, soát thiếu, trễ, lệch | 30 giây |
+| Phân tích (`technical.agent.ts`) | Gọi `analysis/` | 10 giây |
+| Kiểm tra (`validation.agent.ts`) | Soát lại từng con số, mức giá, lời văn. Sai thì chặn | 5 giây |
+
+- **Thêm agent**: viết theo khuôn `Agent` trong `agent.ts` rồi xếp vào `orchestrator.ts`. Bộ điều phối lo hạn giờ, thử lại một lần và ghi nhật ký vào `AgentRun`, `AgentStep`.
+- **Ranh giới**: agent không được có đường nào tới bot, tài khoản MT5, sổ lệnh hay Telegram. `tests/agents.test.ts` đi theo từng dòng import để canh điều này.
+- **Không nhìn trước tương lai**: mọi nến đều đi qua `closedBy` trong `data/frames.ts`. `tests/no-future.test.ts` chạy 250 ngày, mỗi ngày hai lần, một lần như máy chủ đang sống lúc đó và một lần khi kho đã có cả tương lai. Hai lần phải giống nhau từng chữ.
+
+## AI Trader
+
+`ai/ai.service.ts` chỉ ghép các phần và hẹn giờ. Việc thật nằm ở `chat-desk.ts` (hỏi đáp), `thesis-desk.ts` và `thesis-lab.ts` (luận điểm và phần kiểm chứng), `setup-maker.ts` và `setup-watch.ts` (tạo và theo dõi setup), `journal-insights.ts`, `usage-book.ts`, `market-context.ts`.
 
 ## Cấu trúc
 ```

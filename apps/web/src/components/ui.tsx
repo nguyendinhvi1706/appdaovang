@@ -12,6 +12,16 @@ const PATHS = {
   alert: 'M12 9v4m0 3.5v.01M10.3 4 2.6 17.5A2 2 0 0 0 4.3 20.5h15.4a2 2 0 0 0 1.7-3L13.7 4a2 2 0 0 0-3.4 0z',
   table: 'M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14',
   refresh: 'M20 11a8 8 0 0 0-14.3-4L4 9m0-5v5h5M4 13a8 8 0 0 0 14.3 4L20 15m0 5v-5h-5',
+  scale: 'M12 4v16M8 20h8M5 7h14M5 7l-2.5 6h5zM19 7l-2.5 6h5zM2.5 13a2.5 2.5 0 0 0 5 0M16.5 13a2.5 2.5 0 0 0 5 0',
+  split: 'M4 12h5l7-7m0 0h-4m4 0v4M9 12l7 7m0 0h-4m4 0v-4',
+  ladder: 'M5 6h14M5 12h9M5 18h12',
+  steps: 'M6 4v16M6 6.5h.01M6 12h.01M6 17.5h.01M10.5 6.5H20M10.5 12H20M10.5 17.5H20',
+  clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7.5V12l3 2',
+  play: 'M8 5.5v13l10.5-6.5z',
+  chevron: 'm9 6 6 6-6 6',
+  up: 'M12 19V6M6 11.5 12 5.5l6 6',
+  down: 'M12 5v13M6 12.5l6 6 6-6',
+  flat: 'M5 12h14',
 } as const;
 export type IconName = keyof typeof PATHS;
 export function Icon({ name, className = 'h-5 w-5' }: { name: IconName; className?: string }) {

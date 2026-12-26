@@ -34,3 +34,13 @@ export function group(c: Candle[], tf: Tf): Candle[] {
   }
   return out;
 }
+
+/** Bốn khung mà phần phân tích đọc */
+export const READ = ['15m', '1h', '4h', '1d'] as const;
+export type Frames = Record<(typeof READ)[number], Candle[]>;
+/** Chỉ giữ nến đã đóng hẳn trước hoặc đúng lúc `at`. Phần phân tích và các agent luôn cắt nến qua đây, nên số liệu sau `at` không thể lọt vào. */
+export function closedBy(c: Candle[], tf: Tf, at: number): Candle[] {
+  let n = c.length;
+  while (n > 0 && endOf(c[n - 1].time, tf) > at) n--;
+  return n === c.length ? c : c.slice(0, n);
+}
