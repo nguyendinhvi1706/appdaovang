@@ -277,11 +277,13 @@ export class DataService implements OnApplicationBootstrap, OnModuleDestroy {
       this.live(now), this.market.quote(SYMBOL).catch(() => null) as Promise<any>, this.quality(now).catch(() => null), this.incidents.recent(), this.recent('1d', 3).then((r) => r.bars, () => [] as Candle[]),
       stored ? Promise.all(STORED.map(async (tf) => ({ tf, ...(await this.store.extent(tf))! }))) : [],
     ]);
-    const open = isOpen(now), s = currentOrNext(now), day = dayOf(now);
     const last = f.bars[f.bars.length - 1]?.time ?? frames[0]?.to ?? null, late = last ? lateBy(last, STEP['5m'], now) : null;
+    // Ngày lễ Mỹ đóng cửa sớm, mỗi lễ một giờ: qua giờ chắc chắn còn mở mà nửa tiếng không có nến mới thì coi như đã nghỉ
+    const s = currentOrNext(now), day = dayOf(now), off = holiday(day), early = now >= s.must && s.must < s.close && !!last && now - last > 1800, open = isOpen(now) && !early, shown = isOpen(now) ? s : lastClosed(now);
     return {
       /** prev: giá đóng của phiên liền trước phiên đang hiện, để tính thay đổi trong ngày */
-      now, open, next: open ? s.close : s.open, prev: d1.filter((c) => c.time < (open ? s : lastClosed(now)).day * DAY).pop()?.close ?? null, why: open ? null : session(day) ? 'giữa hai phiên' : holiday(day)?.closed ? holiday(day)!.name : 'cuối tuần',
+      now, open, next: open ? s.close : early ? currentOrNext(s.close).open : s.open, prev: d1.filter((c) => c.time < shown.day * DAY).pop()?.close ?? null,
+      why: open ? null : early ? `sớm ${off!.name}` : session(day) ? 'giữa hai phiên' : off?.closed ? off.name : 'cuối tuần',
       feed: { source: 'Twelve Data', at: f.at || null, last, late, error: f.error, used: this.market.tdUsed(), limit: TD_LIMIT, saving: open && this.market.tdUsed() > TD_SAVE },
       spot: { source: q?.source === 'swissquote' ? 'Swissquote' : q ? 'Yahoo Finance' : null, price: q?.price ?? null, time: q?.time ? Math.floor(Date.parse(q.time) / 1000) : null, gap: open && q?.source === 'swissquote' && late != null ? this.gap(f, q.price, late) : null },
       quality, off: this.off, loading: this.loading, night: this.night, frames, events,

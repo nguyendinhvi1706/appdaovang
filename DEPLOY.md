@@ -79,9 +79,9 @@ Không cấu hình vẫn hoạt động bình thường (tự rơi về GC=F), �
 
 ## Kho nến 14 năm
 
-Không phải làm gì thêm. Sau khi deploy khoảng một phút, máy chủ tự tải nến vàng từ 05/2012 rồi ghi vào Neon (chừng 18 MB). Việc này làm một lần, mất vài phút, và tạm dừng nếu rơi vào giờ phiên Mỹ. Từ đó mỗi đêm máy chủ ghi thêm nến của ngày vừa đóng, tốn một lượt gọi Twelve Data.
+Không phải làm gì thêm. Sau khi deploy khoảng một phút, máy chủ tự tải nến vàng từ 05/2012 rồi ghi vào Neon (chừng 18 MB). Việc này làm một lần, mất khoảng hai phút, và tạm dừng nếu rơi vào giờ phiên Mỹ. Từ đó mỗi đêm máy chủ ghi thêm nến của ngày vừa đóng, tốn một lượt gọi Twelve Data.
 
-Xem tiến độ ở trang **Thị trường**, hoặc mở `https://<địa chỉ API>/api/health` và nhìn mục `data`: `kho` là `XONG` nghĩa là đã nạp đủ, `ghiToi` là ngày gần nhất đã ghi. Mục `ramMB.dinh` là mức bộ nhớ cao nhất từ lúc khởi động, Render cho tối đa 512.
+Xem tiến độ ở trang **Thị trường**, hoặc mở `https://<địa chỉ API>/api/health` và nhìn mục `data`: `kho` là `XONG` nghĩa là đã nạp đủ, `ghiToi` là ngày gần nhất đã ghi. Mục `ramMB.dinh` là mức bộ nhớ cao nhất từ lúc khởi động, Render cho tối đa 512. Đo trên máy bị ép còn 512 MB và 0,1 CPU: nạp lịch sử tốn 247 MB, backtest toàn bộ kho tốn nhiều nhất 339 MB.
 
 Muốn bỏ kho nến thì tắt công tắc “Dùng kho nến” ở trang Thị trường. Muốn xoá hẳn thì quay lại bản code cũ rồi chạy ba dòng SQL ghi ở đầu file `apps/api/prisma/migrations/20261226140000_data_store/migration.sql`.
 

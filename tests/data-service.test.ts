@@ -147,6 +147,15 @@ const open = (db: ReturnType<typeof fakeDb>) => db.events.filter((e) => !e.resol
   const old = await t.svc.bars('15m', 200, live.bars[0][0]);
   ok(old.bars.length === 200 && old.bars[199][0] < live.bars[0][0] && old.ind.ema200.every((x: any) => x != null), 'kéo về quá khứ lấy được đoạn liền trước');
 
+  // Các kiểu nghỉ
+  const say = async (iso: string) => { clock = at(iso); const x: any = await t.svc.status(); return [x.open, x.why, new Date(x.next * 1000).toISOString().slice(0, 16)].join(' '); };
+  const keepClock = clock, prevOf = async () => (await t.svc.status()).prev, eve = (d: string) => group(cut(0, session(at(`${d}T00:00:00`) / 86400)!.close), '1d').pop()!.close;
+  ok(await say('2027-01-05T22:20:00') === 'false giữa hai phiên 2027-01-05T23:00' && await say('2027-01-02T12:00:00') === 'false cuối tuần 2027-01-03T23:00' && await say('2027-01-01T12:00:00') === 'false Năm mới 2027-01-03T23:00', 'nghỉ giữa hai phiên, cuối tuần, ngày lễ: nói đúng lý do và lúc mở lại');
+  const before = await say('2026-12-31T19:40:00');
+  t.src.st.hide = (c) => c.time >= at('2026-12-31T18:45:00') && c.time < at('2026-12-31T22:00:00'); t.svc.feed.at = t.svc.feed.tried = 0; t.svc.memo.clear();
+  ok(before === 'true  2026-12-31T22:00' && await say('2026-12-31T19:41:00') === 'false sớm Năm mới 2027-01-03T23:00' && Math.abs(await prevOf() - eve('2026-12-30')) < 0.01, 'ngày lễ Mỹ đóng cửa sớm: nửa tiếng không có nến mới thì báo nghỉ sớm, vẫn so với phiên trước');
+  t.src.st.hide = () => false; clock = keepClock;
+
   // ---------- Giờ phiên Mỹ ----------
   const us = boot(); clock = at('2027-01-05T14:45:00'); asked.length = 0; await us.tick(); // 09:45 New York
   ok(!asked.length && !us.svc.brief().kho.startsWith('LOI'), 'đang giờ phiên Mỹ: chưa nạp, để dành máy cho lệnh');
