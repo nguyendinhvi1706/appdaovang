@@ -1,0 +1,25 @@
+# Mỗi lần đẩy code: kiểm kiểu dữ liệu, chạy bài kiểm tra và dựng thử web. Hỏng thì GitHub gửi email báo.
+name: kiem-tra
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter api prisma generate
+      - run: pnpm --filter api exec tsc --noEmit -p .
+      - run: pnpm test
+      - run: pnpm --filter web build

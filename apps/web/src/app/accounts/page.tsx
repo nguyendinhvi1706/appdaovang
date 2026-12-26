@@ -4,6 +4,7 @@ import AppShell from '@/components/AppShell';
 import ManualAccounts from '@/components/ManualAccounts';
 import Mt5Setup from '@/components/Mt5Setup';
 import PnlCalendar from '@/components/PnlCalendar';
+import SecurityCard from '@/components/SecurityCard';
 import { api } from '@/lib/api';
 import {
   ago, clock, closedIn, fmt, sample, signed, tone,
@@ -117,6 +118,7 @@ export default function AccountsPage() {
             <div className="mt-4"><ManualAccounts /></div>
           </details>
         )}
+        {!demo && <SecurityCard />}
       </div>
     </AppShell>
   );

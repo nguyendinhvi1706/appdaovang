@@ -103,3 +103,11 @@ Mỗi lần UptimeRobot ping, server sẽ kiểm tra toàn bộ setup đang mở
 git add . && git commit -m "update" && git push
 ```
 Vercel + Render tự deploy lại khi push. Xong.
+
+## Bảo mật
+
+- **Đăng ký tự khoá** khi đã có tài khoản đầu tiên. Muốn mở lại, thêm biến `ALLOW_REGISTER` = `true` trên Render, dùng xong xoá đi.
+- **Quên mật khẩu**: thêm biến `RESET_PASSWORD` = `email:mật khẩu mới` (8 ký tự trở lên) trên Render, chờ máy chủ khởi động lại rồi đăng nhập. Xong phải xoá biến này.
+- `JWT_SECRET` phải là chuỗi ngẫu nhiên dài. Đổi biến này thì mọi máy phải đăng nhập lại.
+- Trang **Tài khoản → Bảo mật** trong app báo những điểm còn hở.
+- Ảnh nhật ký và file đính kèm nằm trong database (bảng `StoredFile`, tối đa 3 MB mỗi file, 80 MB mỗi tài khoản).

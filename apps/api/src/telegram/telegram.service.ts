@@ -1,10 +1,11 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 
 /**
  * Gửi báo lệnh entry/kết quả qua Telegram để người dùng không cần mở app liên tục.
- * Liên kết tài khoản qua deep-link "/start <userId>" — người dùng bấm nút trong app để mở chat
- * với bot, Telegram tự gửi userId kèm lệnh /start, server poll getUpdates để bắt và lưu chatId.
+ * Liên kết tài khoản qua deep-link "/start <mã>": mã ngẫu nhiên, dùng một lần, hết hạn sau 1 giờ.
+ * Người dùng bấm nút trong app để mở chat với bot, server poll getUpdates để bắt mã và lưu chatId.
  * Không dùng webhook (đỡ phải có domain HTTPS cố định + endpoint public riêng) — polling đơn giản
  * và đủ dùng cho quy mô cá nhân/nhỏ.
  */
@@ -39,21 +40,47 @@ export class TelegramService implements OnModuleInit {
     return value;
   }
 
+  /** Bot dùng chung cho cả app, nên chỉ người đã nối Telegram (hoặc khi chưa ai nối) mới được đổi */
+  async assertCanConfigure(userId: string) {
+    const me = await this.prisma.user.findUnique({ where: { id: userId }, select: { telegramChatId: true } });
+    if (me?.telegramChatId) return;
+    const linked = await this.prisma.user.count({ where: { telegramChatId: { not: null }, id: { not: userId } } });
+    if (linked > 0) throw new ForbiddenException('Bot Telegram đang được tài khoản khác dùng, bạn không đổi được');
+  }
+
+  /** Hỏi thẳng Telegram xem token đúng không và lấy username, để không lưu nhầm rồi mất báo lệnh */
   async saveConfig(botToken?: string, botUsername?: string) {
-    if (botToken) {
-      await this.prisma.appSetting.upsert({
-        where: { key: 'telegram_bot_token' }, create: { key: 'telegram_bot_token', value: botToken }, update: { value: botToken },
-      });
-    }
-    if (botUsername) {
-      const clean = botUsername.replace(/^@/, '').trim();
-      await this.prisma.appSetting.upsert({
-        where: { key: 'telegram_bot_username' }, create: { key: 'telegram_bot_username', value: clean }, update: { value: clean },
-      });
-    }
+    const token = botToken?.trim() || (await this.getConfig()).token;
+    if (!token) throw new BadRequestException('Thiếu token của bot');
+    if (!/^\d{5,}:[\w-]{25,}$/.test(token)) throw new BadRequestException('Token không đúng dạng. Token có dạng 123456789:ABC... do BotFather gửi.');
+    let me: any;
+    try { me = await (await fetch(`https://api.telegram.org/bot${token}/getMe`, { signal: AbortSignal.timeout(10_000) })).json(); }
+    catch { throw new BadRequestException('Chưa gọi được Telegram, thử lại sau ít phút'); }
+    if (!me?.ok) throw new BadRequestException('Telegram không nhận token này. Hãy chép lại token từ BotFather.');
+    const username: string = me.result?.username ?? botUsername?.replace(/^@/, '').trim();
+    for (const [key, value] of [['telegram_bot_token', token], ['telegram_bot_username', username]] as const)
+      await this.prisma.appSetting.upsert({ where: { key }, create: { key, value }, update: { value } });
     // Bỏ qua update cũ tích lũy trước khi có token (nếu có) để lần poll tới không xử lý nhầm
     this.offset = 0;
     this.configCache = undefined; // cấu hình mới có hiệu lực ngay ở vòng poll kế tiếp
+    return username;
+  }
+
+  // ---------- Mã liên kết dùng một lần ----------
+  private codes = new Map<string, { userId: string; until: number }>();
+  linkCode(userId: string): string {
+    const now = Date.now();
+    for (const [c, v] of this.codes) if (v.until < now) this.codes.delete(c);
+    // Mở trang nhiều lần thì giữ nguyên mã, miễn là còn dùng được ít nhất 10 phút
+    for (const [c, v] of this.codes) if (v.userId === userId && v.until > now + 600_000) return c;
+    const code = randomBytes(16).toString('hex');
+    this.codes.set(code, { userId, until: now + 3600_000 });
+    return code;
+  }
+  private takeCode(code: string): string | null {
+    const v = this.codes.get(code);
+    this.codes.delete(code);
+    return v && v.until > Date.now() ? v.userId : null;
   }
 
   async onModuleInit() {
@@ -103,16 +130,13 @@ export class TelegramService implements OnModuleInit {
       if (!text || !chatId) continue;
       if (!text.startsWith('/start')) continue;
 
-      const userId = text.split(' ')[1];
+      const userId = this.takeCode(text.split(' ')[1] ?? '');
       if (!userId) {
-        await this.sendMessage(String(chatId), 'Chào bạn! Hãy mở AppDaoVang → mục "Setup lệnh" → bấm "Kết nối Telegram" để liên kết đúng tài khoản.');
+        await this.sendMessage(String(chatId), 'Liên kết đã hết hạn hoặc không đúng. Hãy mở AppDaoVang → AI Trader → Setup lệnh → bấm lại "Kết nối Telegram".');
         continue;
       }
-      const user = await this.prisma.user.findUnique({ where: { id: userId } });
-      if (!user) {
-        await this.sendMessage(String(chatId), 'Không tìm thấy tài khoản AppDaoVang tương ứng với liên kết này — hãy thử bấm lại nút "Kết nối Telegram" trong app.');
-        continue;
-      }
+      // Mỗi khung chat chỉ gắn với một tài khoản
+      await this.prisma.user.updateMany({ where: { telegramChatId: String(chatId), id: { not: userId } }, data: { telegramChatId: null } });
       await this.prisma.user.update({ where: { id: userId }, data: { telegramChatId: String(chatId) } });
       await this.sendMessage(
         String(chatId),
@@ -121,18 +145,31 @@ export class TelegramService implements OnModuleInit {
     }
   }
 
-  async sendMessage(chatId: string, html: string) {
+  /** Gửi một tin, tự thử lại khi mạng lỗi hoặc Telegram bận. Trả về false nếu tin không tới nơi. */
+  async sendMessage(chatId: string, html: string): Promise<boolean> {
     const { token } = await this.getConfig();
-    if (!token) return;
-    try {
-      await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chat_id: chatId, text: html, parse_mode: 'HTML', disable_web_page_preview: true }),
-      });
-    } catch (e) {
-      this.logger.warn(`Gửi Telegram lỗi: ${e}`);
+    if (!token) return false;
+    let plain = false;
+    for (let i = 0; i < 4; i++) {
+      let wait = [1, 4, 10][i] ?? 0, why = '';
+      try {
+        const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chat_id: chatId, text: plain ? html.replace(/<[^>]+>/g, '') : html, ...(plain ? {} : { parse_mode: 'HTML' }), disable_web_page_preview: true }),
+          signal: AbortSignal.timeout(15_000),
+        });
+        const data: any = await res.json().catch(() => null);
+        if (res.ok && data?.ok) return true;
+        why = `HTTP ${res.status} ${data?.description ?? ''}`;
+        if (res.status === 400 && !plain && /parse/i.test(data?.description ?? '')) { plain = true; wait = 0; } // lỗi định dạng thì gửi chữ thường
+        else if (res.status === 429) wait = Math.min(30, (data?.parameters?.retry_after ?? 5) + 1);
+        else if (res.status < 500) { this.logger.warn(`Gửi Telegram bị từ chối: ${why}`); return false; } // bot bị chặn, sai chat: thử lại vô ích
+      } catch (e: any) { why = String(e?.message ?? e).replace(token, '***'); }
+      this.logger.warn(`Gửi Telegram lỗi (lần ${i + 1}): ${why}`);
+      if (i < 3 && wait) await new Promise((ok) => setTimeout(ok, wait * 1000));
     }
+    return false;
   }
 
   private esc(s: string): string {
@@ -170,10 +207,10 @@ export class TelegramService implements OnModuleInit {
     await this.sendMessage(chatId, text);
   }
 
-  /** Gửi tin tuỳ ý cho người dùng đã nối Telegram (HTML) */
-  async sendToUser(userId: string, html: string) {
+  /** Gửi tin tuỳ ý cho người dùng đã nối Telegram (HTML). Trả về false nếu có nối mà tin không tới nơi. */
+  async sendToUser(userId: string, html: string): Promise<boolean> {
     const chatId = await this.chatIdOf(userId);
-    if (chatId) await this.sendMessage(chatId, html);
+    return chatId ? this.sendMessage(chatId, html) : true;
   }
 
   async notifySetupEvent(

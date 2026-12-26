@@ -1,10 +1,17 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { FilesService } from '../files/files.service';
 import { CreateJournalDto } from './journal.dto';
+
+type Images = { imageBefore?: Express.Multer.File[]; imageAfter?: Express.Multer.File[] };
 
 @Injectable()
 export class JournalService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private files: FilesService) {}
+
+  private async store(userId: string, f?: Images) {
+    return { before: await this.files.save(userId, f?.imageBefore?.[0], 'image'), after: await this.files.save(userId, f?.imageAfter?.[0], 'image') };
+  }
 
   list(userId: string) {
     return this.prisma.journalEntry.findMany({
@@ -13,7 +20,8 @@ export class JournalService {
     });
   }
 
-  create(userId: string, dto: CreateJournalDto, images: { before?: string; after?: string }) {
+  async create(userId: string, dto: CreateJournalDto, files?: Images) {
+    const images = await this.store(userId, files);
     return this.prisma.journalEntry.create({
       data: {
         ...dto,
@@ -25,9 +33,9 @@ export class JournalService {
     });
   }
 
-  async update(userId: string, id: string, dto: Partial<CreateJournalDto>, images: { before?: string; after?: string }) {
-    await this.ensureOwner(userId, id);
-    return this.prisma.journalEntry.update({
+  async update(userId: string, id: string, dto: Partial<CreateJournalDto>, files?: Images) {
+    const old = await this.ensureOwner(userId, id), images = await this.store(userId, files);
+    const saved = await this.prisma.journalEntry.update({
       where: { id },
       data: {
         ...dto,
@@ -36,11 +44,15 @@ export class JournalService {
         ...(dto.result && dto.result !== 'OPEN' && { closedAt: new Date() }),
       },
     });
+    await this.files.remove(userId, images.before && old.imageBefore, images.after && old.imageAfter);
+    return saved;
   }
 
   async remove(userId: string, id: string) {
-    await this.ensureOwner(userId, id);
-    return this.prisma.journalEntry.delete({ where: { id } });
+    const old = await this.ensureOwner(userId, id);
+    await this.prisma.journalEntry.delete({ where: { id } });
+    await this.files.remove(userId, old.imageBefore, old.imageAfter);
+    return { ok: true };
   }
 
   async stats(userId: string) {
@@ -60,5 +72,6 @@ export class JournalService {
   private async ensureOwner(userId: string, id: string) {
     const entry = await this.prisma.journalEntry.findFirst({ where: { id, userId } });
     if (!entry) throw new NotFoundException('Không tìm thấy lệnh');
+    return entry;
   }
 }

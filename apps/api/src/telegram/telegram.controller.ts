@@ -1,14 +1,14 @@
 import { BadRequestException, Body, Controller, Get, Post, Request, UseGuards } from '@nestjs/common';
-import { IsOptional, IsString } from 'class-validator';
+import { IsOptional, IsString, MaxLength } from 'class-validator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PrismaService } from '../prisma/prisma.service';
 import { TelegramService } from './telegram.service';
 
 class SaveTelegramConfigDto {
-  @IsOptional() @IsString()
+  @IsOptional() @IsString() @MaxLength(200)
   botToken?: string;
 
-  @IsOptional() @IsString()
+  @IsOptional() @IsString() @MaxLength(200)
   botUsername?: string;
 }
 
@@ -26,22 +26,22 @@ export class TelegramController {
       configured: !!cfg.token && !!cfg.username,
       hasToken: !!cfg.token,
       botUsername: cfg.username ?? null,
-      linkUrl: cfg.username ? `https://t.me/${cfg.username}?start=${req.user.id}` : null,
+      linkUrl: cfg.username ? `https://t.me/${cfg.username}?start=${this.telegram.linkCode(req.user.id)}` : null,
     };
   }
 
   @Post('config')
-  async saveConfig(@Body() dto: SaveTelegramConfigDto) {
-    if (!dto.botToken && !dto.botUsername) throw new BadRequestException('Thiếu token hoặc username bot.');
-    await this.telegram.saveConfig(dto.botToken, dto.botUsername);
-    return { ok: true };
+  async saveConfig(@Request() req: any, @Body() dto: SaveTelegramConfigDto) {
+    await this.telegram.assertCanConfigure(req.user.id);
+    return { ok: true, botUsername: await this.telegram.saveConfig(dto.botToken, dto.botUsername) };
   }
 
   @Post('test')
   async test(@Request() req: any) {
     const user = await this.prisma.user.findUnique({ where: { id: req.user.id } });
     if (!user?.telegramChatId) throw new BadRequestException('Chưa kết nối Telegram — hãy bấm "Kết nối Telegram" trước.');
-    await this.telegram.sendMessage(user.telegramChatId, '🔔 Đây là tin nhắn thử từ AppDaoVang — kết nối đang hoạt động tốt!');
+    const sent = await this.telegram.sendMessage(user.telegramChatId, '🔔 Đây là tin nhắn thử từ AppDaoVang. Kết nối đang hoạt động tốt!');
+    if (!sent) throw new BadRequestException('Telegram không nhận tin. Có thể bạn đã chặn bot, hãy bấm Ngắt kết nối rồi kết nối lại.');
     return { ok: true };
   }
 

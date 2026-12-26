@@ -1,3 +1,4 @@
+import { PartialType } from '@nestjs/mapped-types';
 import { IsEnum, IsNumber, IsOptional, IsString } from 'class-validator';
 import { Type } from 'class-transformer';
 
@@ -52,3 +53,6 @@ export class CreateJournalDto {
   @IsString()
   notes?: string;
 }
+
+/** Sửa một phần, nhưng vẫn kiểm tra và bỏ các trường lạ */
+export class UpdateJournalDto extends PartialType(CreateJournalDto) {}

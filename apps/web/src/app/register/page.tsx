@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { api } from '@/lib/api';
@@ -9,6 +9,8 @@ export default function RegisterPage() {
   const [form, setForm] = useState({ name: '', email: '', password: '' });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [open, setOpen] = useState<boolean | null>(null);
+  useEffect(() => { api<{ open: boolean }>('/auth/open').then((r) => setOpen(r.open)).catch(() => setOpen(true)); }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -26,13 +28,23 @@ export default function RegisterPage() {
     }
   }
 
+  if (open === false) return (
+    <div className="min-h-screen flex items-center justify-center p-4">
+      <div className="card w-full max-w-sm space-y-4">
+        <h1 className="text-xl font-bold">Đã khoá đăng ký</h1>
+        <p className="text-sm text-gray-400">App này dùng cá nhân, chỉ chủ app đăng nhập được.</p>
+        <Link href="/login" className="btn inline-block">Đăng nhập</Link>
+      </div>
+    </div>
+  );
+
   return (
     <div className="min-h-screen flex items-center justify-center p-4">
       <form onSubmit={submit} className="card w-full max-w-sm space-y-4">
         <h1 className="text-xl font-bold text-accent">Tạo tài khoản</h1>
         <input className="input" placeholder="Tên của bạn" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
         <input className="input" type="email" placeholder="Email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
-        <input className="input" type="password" placeholder="Mật khẩu (tối thiểu 6 ký tự)" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required minLength={6} />
+        <input className="input" type="password" autoComplete="new-password" placeholder="Mật khẩu (tối thiểu 8 ký tự)" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required minLength={8} maxLength={72} />
         {error && <p className="text-sm text-red-400">{error}</p>}
         <button className="btn w-full" disabled={loading}>{loading ? 'Đang tạo...' : 'Đăng ký'}</button>
         <p className="text-sm text-gray-400">

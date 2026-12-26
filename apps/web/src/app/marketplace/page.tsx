@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import AppShell from '@/components/AppShell';
-import { api, uploadsUrl } from '@/lib/api';
+import { api, fetchFile, isStored } from '@/lib/api';
 
 type Item = {
   id: string; category: string; title: string; description?: string; content: string;
@@ -90,8 +90,16 @@ export default function MarketplacePage() {
 
   async function download(it: Item) {
     const res = await api<{ fileUrl?: string; content: string }>(`/marketplace/${it.id}/download`, { method: 'POST' });
-    if (res.fileUrl) {
-      window.open(uploadsUrl(res.fileUrl), '_blank');
+    if (isStored(res.fileUrl)) {
+      try {
+        const url = URL.createObjectURL(await fetchFile(res.fileUrl)), a = document.createElement('a');
+        a.href = url; a.download = it.fileName ?? 'file'; a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+      } catch (e: any) { alert(e.message); }
+    } else if (res.fileUrl?.startsWith('https://')) {
+      window.open(res.fileUrl, '_blank', 'noopener');
+    } else if (res.fileUrl) {
+      alert('File cũ đã mất khi app cập nhật. Hãy đăng lại file này.');
     } else if (it.category === 'AI_PROMPT') {
       await navigator.clipboard.writeText(res.content);
       setCopied(it.id);
@@ -136,7 +144,7 @@ export default function MarketplacePage() {
           <textarea className="input font-mono text-sm" name="content" rows={6} required maxLength={50000}
             placeholder={'Nội dung:\n- Indicator/EA/Script: hướng dẫn cài đặt & sử dụng\n- AI Prompt: nội dung prompt\n- Template/Journal: cấu trúc, cách dùng'} />
           <label className="text-sm text-gray-400 block">
-            File đính kèm (tùy chọn): .mq4 .mq5 .ex4 .ex5 .zip .txt .json .pine .py .csv .set .tpl — tối đa 10MB
+            File đính kèm (tùy chọn): .mq4 .mq5 .ex4 .ex5 .zip .txt .json .pine .py .csv .set .tpl — tối đa 3 MB
             <input className="input mt-1" type="file" name="file"
               accept=".mq4,.mq5,.ex4,.ex5,.zip,.txt,.json,.pine,.py,.csv,.set,.tpl" />
           </label>

@@ -1,8 +1,7 @@
 import { Controller, Get, Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { ServeStaticModule } from '@nestjs/serve-static';
-import { join } from 'path';
 import { PrismaModule } from './prisma/prisma.module';
+import { FilesModule } from './files/files.module';
 import { AuthModule } from './auth/auth.module';
 import { Mt5AccountsModule } from './mt5-accounts/mt5-accounts.module';
 import { Mt5LiveModule } from './mt5-live/mt5-live.module';
@@ -31,11 +30,8 @@ class HealthController {
   controllers: [HealthController],
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
-    ServeStaticModule.forRoot({
-      rootPath: join(process.cwd(), 'uploads'),
-      serveRoot: '/uploads',
-    }),
     PrismaModule,
+    FilesModule,
     AuthModule,
     Mt5AccountsModule,
     Mt5LiveModule,

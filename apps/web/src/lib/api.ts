@@ -5,33 +5,42 @@ export function getToken() {
   return localStorage.getItem('token');
 }
 
-export async function api<T = any>(path: string, options: RequestInit = {}): Promise<T> {
+/** Xoá dữ liệu riêng tư trên máy này */
+function forget() {
+  for (const k of ['token', 'user', 'ai:chat']) localStorage.removeItem(k);
+}
+
+async function request(path: string, options: RequestInit = {}): Promise<Response> {
   const token = getToken();
   const headers: Record<string, string> = { ...(options.headers as any) };
   if (token) headers.Authorization = `Bearer ${token}`;
-  if (!(options.body instanceof FormData)) headers['Content-Type'] = 'application/json';
+  if (options.body && !(options.body instanceof FormData)) headers['Content-Type'] = 'application/json';
 
   const res = await fetch(`${API}/api${path}`, { ...options, headers });
-  if (res.status === 401 && typeof window !== 'undefined') {
-    localStorage.removeItem('token');
+  // Chỉ coi là hết phiên khi đang có phiên. Nhập sai mật khẩu cũng trả về 401 nhưng phải hiện lỗi, không tải lại trang.
+  if (res.status === 401 && token && !path.startsWith('/auth/login')) {
+    forget();
     window.location.href = '/login';
   }
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.message ?? `Lỗi ${res.status}`);
+    const m = Array.isArray(err.message) ? err.message.join('. ') : err.message;
+    throw new Error(res.status === 413 ? 'File quá lớn, tối đa 3 MB' : m ?? `Lỗi ${res.status}`);
   }
-  return res.json();
+  return res;
 }
+
+export async function api<T = any>(path: string, options: RequestInit = {}): Promise<T> {
+  return (await request(path, options)).json();
+}
+
+/** Tải file riêng tư (ảnh nhật ký, file đính kèm): phải kèm phiên đăng nhập nên không dùng link trực tiếp được */
+export async function fetchFile(ref: string): Promise<Blob> {
+  return (await request(`/files/${ref.slice(5)}`)).blob();
+}
+export const isStored = (ref?: string | null): ref is `file:${string}` => !!ref && ref.startsWith('file:');
 
 export function logout() {
-  localStorage.removeItem('token');
-  localStorage.removeItem('user');
-  localStorage.removeItem('ai:chat');
+  forget();
   window.location.href = '/login';
 }
-
-/** Link file: đường dẫn nội bộ (/uploads/...) thì ghép với API, còn link tuyệt đối (VD file trên
- *  GitHub) thì giữ nguyên. Cần thiết vì đĩa của Render free tier là tạm — file upload sẽ MẤT mỗi
- *  lần deploy lại, nên các sản phẩm mẫu trỏ thẳng vào GitHub cho bền. */
-export const uploadsUrl = (path: string) =>
-  /^https?:\/\//i.test(path) ? path : `${API}${path}`;

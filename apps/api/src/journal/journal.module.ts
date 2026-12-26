@@ -1,21 +1,11 @@
 import { Module } from '@nestjs/common';
 import { MulterModule } from '@nestjs/platform-express';
-import { diskStorage } from 'multer';
-import { extname } from 'path';
+import { uploadOptions } from '../files/files.service';
 import { JournalController } from './journal.controller';
 import { JournalService } from './journal.service';
 
 @Module({
-  imports: [
-    MulterModule.register({
-      storage: diskStorage({
-        destination: './uploads',
-        filename: (_req, file, cb) =>
-          cb(null, `${Date.now()}-${Math.round(Math.random() * 1e9)}${extname(file.originalname)}`),
-      }),
-      limits: { fileSize: 5 * 1024 * 1024 },
-    }),
-  ],
+  imports: [MulterModule.register(uploadOptions)],
   controllers: [JournalController],
   providers: [JournalService],
 })

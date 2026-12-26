@@ -2,8 +2,8 @@
 # lần mở app kế tiếp phải chờ ~50 giây và các vòng quét setup / báo Telegram bị dừng.
 # Ping /api/market/gold mỗi 10 phút — endpoint này KHÔNG chạm database, nên DB Neon vẫn
 # được ngủ (gói Free Neon chỉ có 100 CU-giờ/tháng).
-# Lưu ý: GitHub có thể trễ lịch vài phút, và tự tắt lịch chạy nếu repo không có commit nào
-# trong 60 ngày (khi đó vào tab Actions bấm "Enable workflow").
+# Đây là lớp dự phòng: máy chủ cũng tự gọi chính nó mỗi 9 phút (xem apps/api/src/main.ts).
+# GitHub tự tắt lịch chạy nếu repo không có commit trong 60 ngày, nên mỗi ngày bật lại một lần.
 name: keep-alive
 
 on:
@@ -11,7 +11,8 @@ on:
     - cron: '*/10 * * * *'
   workflow_dispatch:
 
-permissions: {}
+permissions:
+  actions: write # chỉ để tự bật lại lịch này
 
 jobs:
   ping:
@@ -27,3 +28,10 @@ jobs:
             sleep 10
           done
           echo "API không phản hồi 200 sau 3 lần thử" && exit 1
+      - name: Giữ lịch không bị GitHub tắt
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ "$(date -u +%H)" = "03" ] || exit 0
+          gh api -X PUT "repos/${{ github.repository }}/actions/workflows/keepalive.yml/enable" && echo "đã gia hạn"

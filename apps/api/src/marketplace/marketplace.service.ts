@@ -1,10 +1,11 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { fileName, FilesService } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateItemDto, MarketCategoryVal } from './marketplace.dto';
 
 @Injectable()
 export class MarketplaceService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private files: FilesService) {}
 
   async list(userId: string, category?: MarketCategoryVal, q?: string) {
     const items = await this.prisma.marketItem.findMany({
@@ -31,10 +32,9 @@ export class MarketplaceService {
     }));
   }
 
-  create(userId: string, dto: CreateItemDto, file?: { url: string; name: string }) {
-    return this.prisma.marketItem.create({
-      data: { ...dto, authorId: userId, fileUrl: file?.url, fileName: file?.name },
-    });
+  async create(userId: string, dto: CreateItemDto, file?: Express.Multer.File) {
+    const fileUrl = await this.files.save(userId, file, 'file');
+    return this.prisma.marketItem.create({ data: { ...dto, authorId: userId, fileUrl, fileName: file && fileName(file.originalname) } });
   }
 
   /**
@@ -223,11 +223,13 @@ export class MarketplaceService {
     const item = await this.prisma.marketItem.findUnique({ where: { id } });
     if (!item) throw new NotFoundException();
     if (item.authorId !== userId) throw new ForbiddenException('Chỉ tác giả mới xóa được');
-    return this.prisma.marketItem.delete({ where: { id } });
+    await this.prisma.marketItem.delete({ where: { id } });
+    await this.files.remove(userId, item.fileUrl);
+    return { ok: true };
   }
 
   async rate(userId: string, itemId: string, stars: number) {
-    const s = Math.min(5, Math.max(1, Math.round(stars)));
+    const s = Math.min(5, Math.max(1, Math.round(stars) || 1));
     await this.prisma.marketRating.upsert({
       where: { userId_itemId: { userId, itemId } },
       update: { stars: s },

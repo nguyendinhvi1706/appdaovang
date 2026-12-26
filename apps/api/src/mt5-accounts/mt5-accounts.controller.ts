@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Request, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Mt5AccountsService } from './mt5-accounts.service';
-import { CreateMt5AccountDto } from './mt5-accounts.dto';
+import { CreateMt5AccountDto, UpdateMt5AccountDto } from './mt5-accounts.dto';
 
 @UseGuards(JwtAuthGuard)
 @Controller('mt5-accounts')
@@ -19,7 +19,7 @@ export class Mt5AccountsController {
   }
 
   @Patch(':id')
-  update(@Request() req: any, @Param('id') id: string, @Body() dto: Partial<CreateMt5AccountDto>) {
+  update(@Request() req: any, @Param('id') id: string, @Body() dto: UpdateMt5AccountDto) {
     return this.svc.update(req.user.id, id, dto);
   }
 

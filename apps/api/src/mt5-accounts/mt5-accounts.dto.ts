@@ -1,3 +1,4 @@
+import { PartialType } from '@nestjs/mapped-types';
 import { IsBoolean, IsNumber, IsOptional, IsString } from 'class-validator';
 
 export class CreateMt5AccountDto {
@@ -26,3 +27,6 @@ export class CreateMt5AccountDto {
   @IsBoolean()
   isDefault?: boolean;
 }
+
+/** Sửa một phần, nhưng vẫn kiểm tra và bỏ các trường lạ */
+export class UpdateMt5AccountDto extends PartialType(CreateMt5AccountDto) {}

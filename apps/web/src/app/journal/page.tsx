@@ -1,7 +1,9 @@
 'use client';
 import { useEffect, useState } from 'react';
 import AppShell from '@/components/AppShell';
-import { api, uploadsUrl } from '@/lib/api';
+import StoredImage from '@/components/StoredImage';
+import { api } from '@/lib/api';
+import { shrinkImage } from '@/lib/image';
 
 type Entry = {
   id: string; symbol: string; direction: 'BUY' | 'SELL';
@@ -41,6 +43,7 @@ export default function JournalPage() {
   const [loadingInsights, setLoadingInsights] = useState(false);
 
   const [sharedOk, setSharedOk] = useState(false);
+  const [error, setError] = useState('');
 
   async function shareInsights() {
     if (!insights?.enough || !insights.stats) return;
@@ -73,16 +76,22 @@ export default function JournalPage() {
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setSaving(true);
+    setSaving(true); setError('');
     try {
       const fd = new FormData(e.currentTarget);
       // Bỏ các field rỗng để validation không lỗi
       Array.from(fd.entries()).forEach(([k, v]) => {
         if (v === '' || (v instanceof File && v.size === 0)) fd.delete(k);
       });
+      for (const k of ['imageBefore', 'imageAfter']) {
+        const f = fd.get(k);
+        if (f instanceof File) fd.set(k, await shrinkImage(f));
+      }
       await api('/journal', { method: 'POST', body: fd });
       setShowForm(false);
       load();
+    } catch (err: any) {
+      setError(err.message);
     } finally {
       setSaving(false);
     }
@@ -181,6 +190,7 @@ export default function JournalPage() {
             Ảnh sau khi đóng lệnh
             <input className="input mt-1" name="imageAfter" type="file" accept="image/*" />
           </label>
+          {error && <p role="alert" className="text-sm text-red-400 md:col-span-4">{error}</p>}
           <button className="btn md:col-span-4" disabled={saving}>{saving ? 'Đang lưu...' : 'Lưu lệnh'}</button>
         </form>
       )}
@@ -207,17 +217,9 @@ export default function JournalPage() {
               </div>
             )}
             {(en.imageBefore || en.imageAfter) && (
-              <div className="flex gap-3 mt-3">
-                {en.imageBefore && (
-                  <a href={uploadsUrl(en.imageBefore)} target="_blank" rel="noreferrer">
-                    <img src={uploadsUrl(en.imageBefore)} alt="Trước" className="h-28 rounded-lg border border-border" />
-                  </a>
-                )}
-                {en.imageAfter && (
-                  <a href={uploadsUrl(en.imageAfter)} target="_blank" rel="noreferrer">
-                    <img src={uploadsUrl(en.imageAfter)} alt="Sau" className="h-28 rounded-lg border border-border" />
-                  </a>
-                )}
+              <div className="flex flex-wrap gap-3 mt-3">
+                {en.imageBefore && <StoredImage src={en.imageBefore} alt="Trước khi vào lệnh" />}
+                {en.imageAfter && <StoredImage src={en.imageAfter} alt="Sau khi đóng lệnh" />}
               </div>
             )}
             <div className="text-xs text-gray-500 mt-2">{new Date(en.openedAt).toLocaleString('vi-VN')}</div>

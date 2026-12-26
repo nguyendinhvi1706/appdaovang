@@ -24,6 +24,7 @@ model User {
   aiSetups    AiSetup[]
   mt5Link      Mt5Link?
   mt5Snapshots Mt5Snapshot[]
+  files        StoredFile[]
 }
 
 model Mt5Account {
@@ -237,4 +238,18 @@ model Mt5Snapshot {
   alertDay  String?  // ngày (giờ server sàn) đã báo lỗ, để không báo lặp
 
   @@unique([userId, login])
+}
+
+/// Ảnh nhật ký và file đính kèm (đĩa của Render bị xoá sau mỗi lần cập nhật app)
+model StoredFile {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  mime      String
+  size      Int
+  data      Bytes
+  createdAt DateTime @default(now())
+
+  @@index([userId])
 }

@@ -30,13 +30,11 @@ function TelegramCard() {
   const [notice, setNotice] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [botToken, setBotToken] = useState('');
-  const [botUsername, setBotUsername] = useState('');
 
   const load = useCallback(async () => {
     try {
       const s = await api<TelegramStatus>('/telegram/status');
       setStatus(s);
-      setBotUsername(s.botUsername ?? '');
     } catch {}
   }, []);
   useEffect(() => { load(); }, [load]);
@@ -44,7 +42,7 @@ function TelegramCard() {
   async function saveConfig() {
     setBusy(true); setNotice('');
     try {
-      await api('/telegram/config', { method: 'POST', body: JSON.stringify({ botToken: botToken || undefined, botUsername: botUsername || undefined }) });
+      await api('/telegram/config', { method: 'POST', body: JSON.stringify({ botToken }) });
       setBotToken('');
       setShowForm(false);
       setNotice('✅ Đã lưu cấu hình bot.');
@@ -105,19 +103,11 @@ function TelegramCard() {
       {(!status.configured || showForm) && (
         <div className="mt-3 bg-surface rounded-lg p-3 border border-border">
           <p className="text-xs text-gray-400 mb-2">
-            Tạo bot miễn phí (1 lần): mở Telegram, chat với <b>@BotFather</b> → gõ <code>/newbot</code> → đặt tên → BotFather trả về <b>token</b> và <b>username</b> bot (kết thúc bằng "bot"). Dán vào đây:
+            Tạo bot miễn phí (1 lần): mở Telegram, chat với <b>@BotFather</b> → gõ <code>/newbot</code> → đặt tên. Chép <b>token</b> BotFather gửi rồi dán vào đây, app sẽ kiểm tra token ngay:
           </p>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-            <input
-              className="input" type="password" placeholder={status.hasToken ? 'Token đã lưu — để trống nếu không đổi' : 'Bot Token (VD 123456:ABC-...)'}
-              value={botToken} onChange={(e) => setBotToken(e.target.value)}
-            />
-            <input
-              className="input" type="text" placeholder="Bot Username (VD appdaovang_bot, không có @)"
-              value={botUsername} onChange={(e) => setBotUsername(e.target.value)}
-            />
-          </div>
-          <button className="btn mt-2" onClick={saveConfig} disabled={busy || (!botToken && !botUsername)}>💾 Lưu cấu hình bot</button>
+          <input className="input" type="password" autoComplete="off" aria-label="Token của bot"
+            placeholder={status.hasToken ? 'Dán token mới' : 'Token của bot (VD 123456789:ABC...)'} value={botToken} onChange={(e) => setBotToken(e.target.value)} />
+          <button className="btn mt-2" onClick={saveConfig} disabled={busy || !botToken.trim()}>💾 Lưu cấu hình bot</button>
         </div>
       )}
       {notice && <p className="text-xs text-gray-400 mt-2">{notice}</p>}

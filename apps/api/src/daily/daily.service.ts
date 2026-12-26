@@ -13,6 +13,8 @@ const KEY = 'daily:usopen';
 const SYMBOL = 'XAUUSD';
 const f2 = (x: number) => x.toFixed(2);
 const vn = (t: number) => new Date(t * 1000).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', hour12: false });
+/** Bỏ ngày chỉ vì chưa có dữ liệu, không phải vì luật: phải chờ và thử lại */
+const waiting = (s: DayState) => s.phase === 'BO' && /^(Thiếu|Chưa xác định)/.test(s.skip ?? '');
 const rs = (r: number) => `${r >= 0 ? '+' : '−'}${Math.abs(r).toFixed(2)}R`;
 
 /**
@@ -29,6 +31,8 @@ export class DailyService implements OnModuleInit {
   private feedError: string | null = null;
   private busy = false;
   private users: { ids: string[]; at: number } | null = null;
+  /** Tin chưa gửi được (Telegram hoặc mạng lỗi), thử lại mỗi phút cho tới khi hết hạn */
+  private outbox: { id: string; text: string; until: number }[] = [];
 
   constructor(
     private prisma: PrismaService, private market: MarketService, private telegram: TelegramService,
@@ -73,6 +77,7 @@ export class DailyService implements OnModuleInit {
     if (this.busy) return;
     this.busy = true;
     try {
+      await this.flush();
       const now = Math.floor(Date.now() / 1000), t = ny(now);
       const store = await this.load();
       // Ngày đã qua mà chưa ghi (server ngủ lúc phiên đóng): diễn lại từ nến
@@ -119,7 +124,7 @@ export class DailyService implements OnModuleInit {
       store.trades.push({ d: s.date, side: s.side as 1 | -1, en: s.entry!, sl: s.sl!, ex: s.exit!.price, why: s.exit!.why, r: Math.round(s.r! * 1000) / 1000 });
     } else if (s.phase === 'BO') {
       // Thiếu dữ liệu: chờ thêm vì có thể nguồn giá chỉ trễ, hết phiên mới ghi
-      if (s.skip!.startsWith('Thiếu') && !final) return;
+      if (waiting(s) && !final) return;
       store.skips.push({ d: s.date, why: s.skip! });
       store.skips = store.skips.slice(-400);
     } else return;
@@ -138,13 +143,24 @@ export class DailyService implements OnModuleInit {
     }
     for (const id of this.users.ids) {
       const text = await make(id).catch(() => null);
-      if (text) await this.telegram.sendToUser(id, text).catch((e) => this.log.warn(e?.message ?? e));
+      if (text && !(await this.telegram.sendToUser(id, text).catch(() => false))) this.outbox.push({ id, text, until: Date.now() + 40 * 60_000 });
+    }
+  }
+  private async flush() {
+    const todo = this.outbox;
+    this.outbox = [];
+    for (const m of todo) {
+      if (Date.now() > m.until) { this.log.error('Bỏ một tin Telegram vì thử 40 phút không gửi được'); continue; }
+      if (!(await this.telegram.sendToUser(m.id, m.text).catch(() => false))) this.outbox.push(m);
     }
   }
 
   private async announce(s: DayState, now: number) {
     const buy = s.side > 0, act = buy ? 'MUA' : 'BÁN', stop = judge(this.store!.trades.map((x) => x.r)).stop;
     if (stop) return; // luật đã bị phanh: vẫn ghi nhật ký, không gửi lệnh nữa
+    // Tới giờ mà không có giá: phải nói, không để người dùng tưởng hôm nay không có lệnh
+    if (now >= s.rangeEnd + 8 * 60 && now < s.closeAt - 3600 && waiting(s))
+      await this.once(`${s.date}:nofeed`, async () => `⚠️ <b>App chưa lấy được giá vàng</b>\nNguồn dữ liệu đang lỗi nên chưa tính được lệnh hôm nay. App vẫn tự thử lại mỗi phút và sẽ báo ngay nếu có lệnh. Đừng tự đoán lệnh.`);
     if (s.phase === 'VUNG' && s.side && now >= s.rangeEnd - 10 * 60 && s.hi != null)
       await this.once(`${s.date}:soon`, async () => `⏳ <b>${vn(s.rangeEnd)} có lệnh ${act} vàng</b>\nVùng giá tạm tính ${f2(s.lo!)} đến ${f2(s.hi!)}. Mở sẵn MT5, app gửi giá đặt lệnh sau ít phút.`);
     if (s.phase === 'CHO_PHA' && now < s.rangeEnd + 45 * 60) {

@@ -1,10 +1,11 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Request, UseGuards } from '@nestjs/common';
-import { IsArray, IsIn, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { Limiter } from '../common/limit';
 import { AiService, ChatMessage } from './ai.service';
 
 class ChatDto {
-  @IsArray()
+  @IsArray() @ArrayMaxSize(60)
   messages: ChatMessage[];
 }
 
@@ -34,9 +35,11 @@ class CreateSetupDto {
 @Controller('ai')
 export class AiController {
   constructor(private svc: AiService) {}
+  private chats = new Limiter(12, 60_000);
 
   @Post('chat')
   chat(@Request() req: any, @Body() dto: ChatDto) {
+    this.chats.take(req.user.id, 'Bạn hỏi hơi nhanh, chờ một phút rồi hỏi tiếp');
     return this.svc.chat(req.user.id, dto.messages);
   }
 

@@ -5,21 +5,14 @@ import {
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { JournalService } from './journal.service';
-import { CreateJournalDto } from './journal.dto';
+import { CreateJournalDto, UpdateJournalDto } from './journal.dto';
 
-type UploadedImages = { imageBefore?: Express.Multer.File[]; imageAfter?: Express.Multer.File[] };
+export type UploadedImages = { imageBefore?: Express.Multer.File[]; imageAfter?: Express.Multer.File[] };
 
 const imageFields = FileFieldsInterceptor([
   { name: 'imageBefore', maxCount: 1 },
   { name: 'imageAfter', maxCount: 1 },
 ]);
-
-function paths(files?: UploadedImages) {
-  return {
-    before: files?.imageBefore?.[0] ? `/uploads/${files.imageBefore[0].filename}` : undefined,
-    after: files?.imageAfter?.[0] ? `/uploads/${files.imageAfter[0].filename}` : undefined,
-  };
-}
 
 @UseGuards(JwtAuthGuard)
 @Controller('journal')
@@ -39,7 +32,7 @@ export class JournalController {
   @Post()
   @UseInterceptors(imageFields)
   create(@Request() req: any, @Body() dto: CreateJournalDto, @UploadedFiles() files: UploadedImages) {
-    return this.svc.create(req.user.id, dto, paths(files));
+    return this.svc.create(req.user.id, dto, files);
   }
 
   @Patch(':id')
@@ -47,10 +40,10 @@ export class JournalController {
   update(
     @Request() req: any,
     @Param('id') id: string,
-    @Body() dto: Partial<CreateJournalDto>,
+    @Body() dto: UpdateJournalDto,
     @UploadedFiles() files: UploadedImages,
   ) {
-    return this.svc.update(req.user.id, id, dto, paths(files));
+    return this.svc.update(req.user.id, id, dto, files);
   }
 
   @Delete(':id')
