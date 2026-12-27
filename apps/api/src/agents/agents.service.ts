@@ -29,6 +29,8 @@ const RUN_MS = 5 * 60_000, MANUAL = 3;
 /** Lượt ghi "đang chạy" mà lâu hơn chừng này thì máy chủ chạy nó đã tắt ngang */
 const DEAD_MS = RUN_MS + 60_000;
 const SHOWN = 30, FORGET_DAYS = 180;
+/** Một lượt gọi AI nhiều nhất ba lần: một cho tin, hai cho báo cáo */
+const ONE_RUN = 3;
 /** Số báo cáo giữ trong RAM, và số báo cáo cũ hiện ở trang Hôm nay */
 const KEPT = 14, OLDER = 5;
 /** Lịch tin chưa về trong chừng này thì hiện bản đang có, để trang Hôm nay không phải đợi */
@@ -103,7 +105,8 @@ export class AgentsService implements OnApplicationBootstrap, OnModuleDestroy {
     const slot = currentSlot(now), key = slot && attemptOf(slot, this.rows, now);
     if (key) await this.start('LICH', key).catch((e) => { if (e?.code === 'P2002') this.ready = null; else throw e; }); // máy chủ kia đã nhận mốc này: đọc lại sổ
     // Chưa có báo cáo nào, hoặc bản đang hiện do lời dặn cũ viết, thì viết luôn một bản mới. Mỗi bản code chỉ thử một lần, để hỏng thì không chạy đi chạy lại.
-    else if (this.reports[0]?.version !== PROMPT_VERSION && !this.rows.some((r) => r.version === VERSION || r.status === 'CHAY')) await this.start('DAU');
+    // Đã có bản cũ mà hôm nay không còn đủ lượt AI cho một bài thì để tới lúc đủ, kẻo bản code viết đè lên bản AI viết.
+    else if (this.reports[0]?.version !== PROMPT_VERSION && !this.rows.some((r) => r.version === VERSION || r.status === 'CHAY') && (!this.reports.length || this.brain.room(ONE_RUN))) await this.start('DAU');
   }
   /** Render có thể tắt máy chủ bất cứ lúc nào: lượt dở dang được đánh dấu lỗi, mốc giờ đó sẽ được chạy lại */
   private async sweep() {

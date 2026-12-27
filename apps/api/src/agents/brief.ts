@@ -70,7 +70,7 @@ export function mask(line: string, nums: Record<string, number>, codes: Map<stri
 // ---------- Soạn tài liệu ----------
 /** Viết lại các câu nhiều ký hiệu thành lời. AI thấy bảng số thì sẽ chép lại bảng số, thấy lời thì mới kể bằng lời. */
 const plain = (s: string) => s
-  .replace(/EMA\d+ [\d.]+ nằm (trên|dưới) EMA\d+ [\d.]+, giá (trên cả hai|dưới cả hai|ở giữa)/, (_, short, side) => `giá nằm ${side === 'ở giữa' ? 'giữa hai đường trung bình' : `${side.split(' ')[0]} các đường trung bình`}, đường ngắn hạn nằm ${short} đường dài hạn`)
+  .replace(/EMA\d+ [\d.]+ nằm (trên|dưới) EMA\d+ [\d.]+, giá (trên|dưới|ở giữa)(?: cả hai)?/, (_, short, side) => (side === 'ở giữa' ? 'giá nằm giữa hai đường trung bình' : `giá nằm ${side} các đường trung bình${short === side ? '' : `, nhưng các đường này chưa xếp theo chiều ${side === 'trên' ? 'tăng' : 'giảm'}`}`))
   .replace(/cột MACD [+−]\d+\.\d+, gần như bằng không/, 'lực hai bên gần như bằng nhau').replace(/cột MACD [+−]\d+\.\d+, /, '')
   .replace(/(tăng|giảm) tiếp diễn \(BOS\)/, (_, w) => `đi tiếp ${w === 'tăng' ? 'lên' : 'xuống'}`).replace(/ \((?:CHoCH|ATR 14)\)/g, '');
 export function makeBrief(a: Analysis, news: string[]): Brief {

@@ -28,19 +28,20 @@ const ABOUT: [string, RegExp][] = [['khác', word('dầu|năng lượng|lạm ph
 const about = (s: string, at: number) => ABOUT.flatMap(([k, re]) => [...s.slice(0, at).matchAll(re)].map((m) => ({ k, end: m.index! + m[0].length }))).sort((x, y) => x.end - y.end).pop()?.k ?? 'vàng';
 /** Mạnh là cỡ nào: giá thì app phải thấy đà rõ, RSI ra khỏi vùng 35 tới 65, hoặc 20 phiên qua đi xa hơn nhịp thường. Lợi suất từ 15 điểm cơ bản, đô la từ 1% sau 5 phiên. */
 function degree(s: string, a: Analysis, news: string): string[] {
-  const out: string[] = [], { rsiD1: rsi, ret20 = 0, atrD1 = 0, dxyPct: usd = 0, real10Bp: real = 0, y2Bp: two = 0 } = a.nums, pace = a.findings.find((f) => f.id === 'momentum')!, heard = news.toLowerCase();
+  const out: string[] = [], { rsiD1: rsi, ret20 = 0, atrD1 = 0, dxyPct: usd = 0, real10Bp: real = 0, y2Bp: two = 0 } = a.nums, pace = a.findings.find((f) => f.id === 'momentum')!, heard = news.toLowerCase(), words = pace.reasons[1].text.replace(/^[^,]*, |\.$/g, ''); // "RSI ngày 43.1, bên bán nhỉnh hơn."
   const bp = (at: number) => { const head = s.slice(0, at).toLowerCase(), r = head.lastIndexOf('lợi suất thực'), t = Math.max(head.lastIndexOf('2 năm'), head.lastIndexOf('hai năm')); return r < 0 && t < 0 ? [real, two] : r > t ? [real] : [two]; };
   for (const m of s.matchAll(LOUD)) {
     const who = about(s, m.index!), way = m[2] || /^(?:giảm|xuống|rơi|lùi|trượt|bán)$/iu.test(m[1] ?? '') ? -1 : 1, clause = s.slice(0, m.index).split(/[,;:]|(?<!\p{L})(?:nhưng|còn|trong khi)(?!\p{L})/iu).pop()!;
     if (who === 'khác' || FAIL.test(clause.slice(-14)) || heard.includes(m[0].toLowerCase())) continue; // tin đã soát viết vậy thì được nhắc lại
     const zone = way > 0 ? rsi >= 65 : rsi <= 35, far = atrD1 > 0 && (way * ret20) / 100 >= (3.4 * atrD1) / a.price;
     const fair = who === 'lợi suất' ? bp(m.index!).some((x) => way * x >= 15) : who === 'đô la' ? way * usd >= 1 : /RSI/iu.test(clause) ? zone : zone || far || (pace.level === 'CAO' && pace.lean === way);
-    if (!fair) out.push(`"${m[0]}" là nói quá, số liệu ${who === 'vàng' ? '' : `${who} `}không mạnh tới vậy`);
+    if (!fair) out.push(`"${m[0]}" là nói quá, ${/RSI/iu.test(clause) ? `dữ liệu chỉ viết là ${words}` : `số liệu ${who === 'vàng' ? '' : `${who} `}không mạnh tới vậy`}`);
   }
   for (const m of s.matchAll(SOFT)) {
     const who = about(s, m.index!);
     if (who === 'lợi suất' ? bp(m.index!).every((x) => Math.abs(x) > 12) : who === 'đô la' && Math.abs(usd) > 0.8) out.push(`"${m[0]}" là nói giảm, ${who} thay đổi nhiều hơn vậy`);
   }
+  if (/nhỉnh/iu.test(s) && Math.abs(rsi - 50) >= 15) out.push(`"nhỉnh hơn" là nói giảm, dữ liệu viết là ${words}`);
   // "RSI ngày 43 cho thấy áp lực mua": bên mua hay bên bán phải đúng với RSI
   for (const part of s.split(/[,;:]|(?<!\p{L})(?:nhưng|còn|trong khi|dù)(?!\p{L})/iu)) {
     const side = /RSI/iu.test(part) && !FAIL.test(part) && part.match(/(?<!\p{L})(?:áp lực|sức ép|lực|sức) (mua|bán)(?!\p{L})(?! (?:\p{L}+ )?(?:giảm|yếu|dịu|hạ))/iu)?.[1]?.toLowerCase();

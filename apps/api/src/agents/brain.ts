@@ -53,6 +53,9 @@ export class AgentBrain implements Brain {
     return q && Date.now() - q.at < QUOTA_AGE && q.left <= KEEP_FOR_CHAT ? `AI chỉ còn ${q.left} lượt, để dành cho phần hỏi đáp` : null;
   }
 
+  /** Còn gọi được ít nhất n lần nữa trong hôm nay không */
+  room(n: number) { return !this.closed() && this.used() + n <= DAILY_CALLS; }
+
   async ask(q: Question): Promise<Answer> {
     await this.pace(q);
     for (let again = false; ; again = true) {

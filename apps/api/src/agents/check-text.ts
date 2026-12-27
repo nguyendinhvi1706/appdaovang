@@ -172,6 +172,7 @@ const FORECAST = [
   new RegExp(`(?<!\\p{L})(?:giá|vàng|kim loại quý|xau\\w*|xu hướng|đà|cấu trúc)(?!\\p{L})[^.;!?\\n]{0,60}?(?<!\\p{L})(?:${WILL})(?!\\p{L})(?:(?!${OTHER})[^.,;!?\\n]){0,30}?(?<!\\p{L})(?:${MOVE})(?!\\p{L})(?!\\s+(?:${OTHER}))`, 'iu'),
   new RegExp(`(?<!\\p{L})(?:có thể|sẽ|sắp)\\s+(?:khiến|làm|đẩy|kéo|giúp|đưa)[^.,;!?\\n]{0,30}(?:vàng|giá)[^.,;!?\\n]{0,20}(?:${MOVE})(?!\\p{L})`, 'iu'),
   word('(?:sẽ|sắp) (?:tăng|giảm|lên|xuống|bật|rơi|phá|vượt|thủng|hồi)(?! (?:lãi suất|lợi suất|thuế))'),
+  word('(?:chưa|không)(?: \\p{L}+){0,2}? phản (?:ánh|ứng)'), // "giá chưa phản ánh tin này" là ngầm bảo giá còn phải chạy
   /(?<!mức |mức độ |độ )(?:chắc chắn|nhất định|đảm bảo|cam kết)(?!\p{L})(?! (?:thấp|vừa|cao|ở mức))/iu,
 ];
 const TRADE = 'mua|bán|buy|sell|long|short|vào lệnh|đặt lệnh|mở lệnh|gom|chốt|cắt lỗ|nắm giữ|giữ lệnh|đứng ngoài|chờ đợi';
@@ -194,7 +195,7 @@ export function junkIn(text: string): string | null {
   if (/https?:|www\.|(?<!\p{L})[\w-]+\.(?:com|net|org|vn|io|me|xyz|ru|top|info|gov)(?!\p{L})|@\w/u.test(s)) return 'có đường dẫn hoặc địa chỉ lạ';
   if (/[<>{}[\]|`#*_~\\]|\p{Extended_Pictographic}/u.test(s)) return 'có ký hiệu lạ';
   if (letters < 12) return 'quá ngắn';
-  const english = s.match(/(?<!\p{L})(?:macro|trend|momentum|bullish|bearish|breakout|sideways?|hawkish|dovish|outlook|yields?)(?!\p{L})/u)?.[0];
+  const english = s.match(/(?<!\p{L})(?:macro|trend|momentum|bullish|bearish|breakout|sideways?|hawkish|dovish|outlook|yields?|core|headline|jobless|claims|support|resistance|rebound|pullback|upside|downside|neutral|bias)(?!\p{L})/u)?.[0];
   if (english) return `còn chữ tiếng Anh "${english}"`;
   if (marked * 9 < letters || (s.match(/(?<!\p{L})(?:the|and|with|from|that|this|which|while|after|before|said|will|would|has|have)(?!\p{L})/gu) ?? []).length > 1) return 'chưa viết bằng tiếng Việt';
   return null;

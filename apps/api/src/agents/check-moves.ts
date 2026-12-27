@@ -11,7 +11,8 @@ const re = (list: string) => word(list, 'giu');
 const THINGS: [string, RegExp][] = [
   ['vàng', re('vàng(?! (?:nhẫn|miếng))|kim loại quý|gold|bullion|XAU\\w*')], ['đồng đô la', re('USD|đô la|bạc xanh|DXY|dollar|greenback')], ['lợi suất', re('lợi suất|yields?')],
   ['lãi suất', re('lãi suất|(?:interest |fed |policy )?rates?|monetary policy')], ['lạm phát', re('lạm phát|CPI|PCE|PPI|giá tiêu dùng|giá sản xuất|inflation|consumer prices?|price index')],
-  ['thất nghiệp', re('thất nghiệp|trợ cấp|jobless|unemployment|claims')], ['việc làm', re('việc làm|bảng lương|payrolls?|jobs|employment')], ['dầu', re('dầu|năng lượng|oil|crude|energy')],
+  // Số đơn xin trợ cấp và tỷ lệ thất nghiệp là hai chuyện khác nhau, số này giảm không có nghĩa là số kia cũng giảm
+  ['số đơn xin trợ cấp', re('(?:đơn )?(?:xin )?trợ cấp(?: thất nghiệp)?|đơn (?:xin )?thất nghiệp|(?:jobless |unemployment )?claims')], ['thất nghiệp', re('(?<!(?:trợ cấp|đơn|đơn xin) )thất nghiệp|(?:jobless|unemployment)(?! claims)')], ['việc làm', re('việc làm|bảng lương|payrolls?|jobs|employment')], ['dầu', re('dầu|năng lượng|oil|crude|energy')],
   ['chứng khoán', re('chứng khoán|cổ phiếu|phố wall|stocks?|equities|shares?|S&P(?: 500)?|Nasdaq|Dow')], ['nhà ở', re('nhà mới|nhà ở|bán nhà|home sales|housing')], ['đơn hàng', re('đơn (?:đặt )?hàng|durable goods|orders?')],
   ['kinh tế', re('GDP|tốc độ phát triển|kinh tế|economy|growth')], ['bán lẻ', re('bán lẻ|retail sales')],
 ];
@@ -71,7 +72,10 @@ function byNumbers(source: string): Claim[] {
 
 // ---------- So với dự báo ----------
 const VERSUS = /([+-]?\d[\d.,]*\s?(?:%|[KMB](?!\p{L}))?)\s*(?:[ymq]\/[ymq]|yoy|mom|qoq)?\s*(?:vs\.?|so với)\s*(?:mức |dự báo )?([+-]?\d[\d.,]*\s?(?:%|[KMB](?!\p{L}))?)\s*(?:[ymq]\/[ymq]|yoy|mom|qoq)?\s*(?:expected|estimate|est\b|exp\b|forecast|consensus|dự báo)/giu;
+/** Cách viết không có chữ vs: "214K, forecast 223K", "at 2.6%, forecast was 2.6%" */
+const FORECASTED = /([+-]?\d[\d.,]*\s?(?:%|[KMB](?!\p{L}))?)(?:\s*(?:[ymq]\/[ymq]|yoy|mom|qoq))?[^.;\d]{0,30}?(?:forecasts?|expected|expectations?|estimates?|consensus|dự báo|ước tính)\s*(?:was|is|were|of|at|là|:)?\s*([+-]?\d[\d.,]*\s?(?:%|[KMB](?!\p{L}))?)/giu;
 const HIGHER = /cao hơn|nóng hơn|vượt|trên|lớn hơn/iu, STRONGER = /mạnh hơn|sâu hơn|nhiều hơn/iu, SPAN = /^(?:phiên|tuần|tháng|năm|quý|ngày|giờ|lần)$/, DATED = /(?:tháng|ngày|quý|năm|kỳ hạn|thứ|sau|trong)\s*$/iu, GUESS = /dự báo|ước tính|kỳ vọng|dự kiến/iu, EARLIER = /kỳ trước|lần trước|tháng trước|quý trước|trung bình/iu;
+const MEETS = /as (?:expected|forecast)|in[- ]?line|match(?:es|ed|ing)?|\bme(?:et|ets|t)\b|(?:đúng|khớp|bằng)[^.]{0,8}(?:dự báo|kỳ vọng|ước tính|dự kiến)/i;
 const BEATS = /(?:above|beat|hotter|stronger|higher|exceed|top)[^.]{0,30}(?:expect|forecast|estimate)|(?:cao|nóng|mạnh) hơn[^.]{0,12}(?:dự báo|kỳ vọng)|vượt (?:dự báo|kỳ vọng)/i, MISSES = /(?:below|miss|cooler|softer|weaker|lower|under)[^.]{0,30}(?:expect|forecast|estimate)|misses|(?:thấp|yếu|dịu|hạ nhiệt|chậm) hơn[^.]{0,12}(?:dự báo|kỳ vọng)|dưới (?:dự báo|kỳ vọng)/i;
 const size = (raw: string) => { const n = readNumbers(raw)[0]; return n ? n.values[0].v * (n.sign || 1) : NaN; };
 /** Con số đo được trong đoạn, bỏ ngày tháng và số đếm phiên. "giảm 1,6%" đọc là -1,6. */
@@ -91,9 +95,11 @@ function wrongCompare(text: string, source: string): string[] {
     }
     if (!guess) continue;
     // Chỉ đối chiếu với câu của tin gốc đang nói về đúng thứ đó
-    const who = THINGS.flatMap(([, r]) => hits(r, before).map((h) => ({ r, at: h.at }))).sort((x, y) => x.at - y.at).pop()?.r, own = who ? lines.filter((x) => hits(who, x).length) : lines, pairs = own.flatMap((x) => [...x.matchAll(VERSUS)].map((v) => [size(v[1]), size(v[2])]));
-    const near = a ? pairs.filter(([x]) => a.all.some((v) => Math.abs(Math.abs(x) - Math.abs(v)) <= Math.abs(x) * 0.006 + 1e-9)) : [], use = near.length ? near : pairs;
-    if (use.length ? !use.some(([x, y]) => fits(x, y)) : !same && !(HIGHER.test(how) ? BEATS : STRONGER.test(how) ? /./ : MISSES).test(own.join('\n'))) out.push(`tin gốc không cho thấy "${how} dự báo"`);
+    const topic = THINGS.flatMap(([, r]) => hits(r, before).map((h) => ({ r, at: h.at }))).sort((x, y) => x.at - y.at).pop(), who = topic?.r, own = who ? lines.filter((x) => hits(who, x).length) : lines, pairsIn = (list: string[]) => list.flatMap((x) => [...x.matchAll(VERSUS), ...x.matchAll(FORECASTED)].map((v) => [size(v[1]), size(v[2])])), pairs = pairsIn(own);
+    // Câu có nêu con số của thứ đó thì cặp số chứa đúng con số ấy là chắc nhất, dù tin gốc không nhắc lại tên: "Headline +2.9%, forecast +2.8%".
+    // Con số đứng trước cả tên thứ đang nói thì là của chuyện khác, trừ khi dính liền: "214 nghìn đơn xin trợ cấp"
+    const its = a && (!topic || topic.at < a.at || topic.at - a.at - a.raw.length <= 2) ? a : null, about = (list: number[][]) => (its ? list.filter(([x]) => its.all.some((v) => Math.abs(Math.abs(x) - Math.abs(v)) <= Math.abs(x) * 0.006 + 1e-9)) : []), mine = about(pairs), near = mine.length ? mine : about(pairsIn(lines)), use = near.length ? near : pairs;
+    if (use.length ? !use.some(([x, y]) => fits(x, y)) : !(same ? MEETS : HIGHER.test(how) ? BEATS : STRONGER.test(how) ? /./ : MISSES).test(own.join('\n'))) out.push(`tin gốc không cho thấy "${how} dự báo"`);
   }
   return out;
 }

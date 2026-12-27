@@ -229,7 +229,9 @@ const has = (r: AgentResult<DataOut>, code: string) => r.issues.some((i) => i.co
   ok(upgraded.db.runs.length === 2 && upgraded.db.runs[1].trigger === 'DAU' && upgraded.db.runs[1].status === 'LOI', 'bản mới lên mà chưa có báo cáo nào: tự chạy một lượt, hỏng thì không chạy đi chạy lại');
   clock = vn('2026-12-22T21:02'); await upgraded.tick(); clock = vn('2026-12-23T10:00'); const same = boot(upgraded.db); await go(same, clock + 300);
   ok(same.db.runs.length === 3 && same.db.reports.length === 1, 'khởi động lại mà lời dặn AI không đổi: giữ báo cáo cũ, không viết lại');
-  for (const r of same.db.runs) r.version = 'ban-cu'; same.db.versions[0].version = '0'; const renewed = boot(same.db); await go(renewed, clock + 300);
+  for (const r of same.db.runs) r.version = 'ban-cu'; same.db.versions[0].version = '0'; const renewed = boot(same.db); let room = false; renewed.svc.brain.room = (n: number) => room && n === 3; await go(renewed, clock + 300);
+  ok(renewed.db.runs.length === 3 && renewed.db.reports.length === 1, 'lời dặn AI đổi mà hôm nay không còn đủ lượt AI cho một bài: giữ bài cũ, đợi tới lúc đủ');
+  room = true; await go(renewed, clock + 300);
   ok(renewed.db.runs.length === 4 && renewed.db.runs[3].trigger === 'DAU' && renewed.db.reports.length === 2 && renewed.db.versions.length === 2 && (await renewed.svc.today()).report.id === renewed.db.reports[1].id, 'lời dặn AI đổi: tự viết lại đúng một bản để không hiện mãi bài do lời dặn cũ viết');
   Date.now = realNow; globalThis.setTimeout = slow;
 

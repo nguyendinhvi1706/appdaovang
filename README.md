@@ -89,10 +89,10 @@ Module `apps/api/src/agents` chạy năm agent nối tiếp vào 13:30 và 21:00
 
 Báo cáo hiện ở trang Hôm nay và được lưu trong bảng `AnalysisReport`.
 
-- **AI không được cầm con số nào của app**: `brief.ts` thay mọi con số bằng mã như `{rsiD1}`, AI chép mã, app điền số thật vào sau. Rồi bài được soát ba lớp: `check-text.ts` bắt số lạ, tên lạ, đoán giá, khuyên lệnh; `check-moves.ts` bắt chỗ nói ngược chiều tin gốc hoặc so sai với dự báo; `check-states.ts` bắt chỗ tả sai vị trí giá. Bài nhồi quá bốn con số hay viết câu quá dài cũng bị trả lại. Bài sai thì bắt viết lại một lần, vẫn sai thì code tự viết. Ý nào về tin tức cũng kèm đường dẫn tới trang gốc.
+- **AI không được cầm con số nào của app**: `brief.ts` thay mọi con số bằng mã như `{rsiD1}`, AI chép mã, app điền số thật vào sau. Rồi bài được soát ba lớp: `check-text.ts` bắt số lạ, tên lạ, đoán giá, khuyên lệnh; `check-moves.ts` bắt chỗ nói ngược chiều tin gốc hoặc so sai với dự báo; `check-states.ts` bắt chỗ tả sai vị trí giá và chỗ nói quá (RSI 43 mà viết là áp lực bán mạnh). Bài nhồi quá bốn con số hay viết câu quá dài cũng bị trả lại. Bài sai thì bắt viết lại một lần, vẫn sai thì code tự viết. Ý nào về tin tức cũng kèm đường dẫn tới trang gốc.
 - **AI hỏng thì báo cáo vẫn ra**: hết lượt, mất mạng hay trả lời sai mẫu đều rơi về bản do code viết (`byCode` trong `report.ts`). `tests/report-gate.test.ts` diễn lại 30 ngày với AI ngoan, AI cố tình nói dối và AI chết hẳn để canh hai điều trên.
 - **Chỉ một cửa gọi AI** là `brain.ts`: tối đa 15 lần mỗi ngày, và khi nhà cung cấp báo còn từ 10 lượt trở xuống thì nhường hết cho phần hỏi đáp.
-- **Sửa lời dặn AI** trong `prompts.ts` thì phải tăng `PROMPT_VERSION`. Bảng `ModelVersion` ghi lời dặn và model nào đã viết báo cáo nào.
+- **Sửa lời dặn AI** trong `prompts.ts` thì phải tăng `PROMPT_VERSION`. Bảng `ModelVersion` ghi lời dặn và model nào đã viết báo cáo nào. Lời dặn đổi thì máy chủ tự viết lại báo cáo đang hiện một lần, vào lúc hôm đó còn đủ ba lượt AI.
 - **Thêm agent**: viết theo khuôn `Agent` trong `agent.ts` rồi xếp vào `orchestrator.ts`. Bộ điều phối lo hạn giờ, thử lại một lần và ghi nhật ký vào `AgentRun`, `AgentStep`.
 - **Ranh giới**: agent không được có đường nào tới bot, tài khoản MT5, sổ lệnh hay Telegram. `tests/agents.test.ts` đi theo từng dòng import để canh điều này.
 - **Không nhìn trước tương lai**: mọi nến đều đi qua `closedBy` trong `data/frames.ts`. `tests/no-future.test.ts` chạy 250 ngày, mỗi ngày hai lần, một lần như máy chủ đang sống lúc đó và một lần khi kho đã có cả tương lai. Hai lần phải giống nhau từng chữ.
