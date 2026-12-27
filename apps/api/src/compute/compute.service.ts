@@ -50,6 +50,7 @@ export class ComputeService implements OnModuleDestroy {
     // Chuyển hẳn mảng lớn sang luồng kia thay vì chép thêm một bản
     const buffers = Object.values(input).filter((x): x is Float64Array | Uint8Array => x instanceof Float64Array || (x instanceof Uint8Array && x.byteLength === x.buffer.byteLength)).map((x) => x.buffer as ArrayBuffer);
     const worker = new Worker(FILE, { workerData: { kind, input }, transferList: buffers, resourceLimits: { maxOldGenerationSizeMb: MEMORY_MB, maxYoungGenerationSizeMb: YOUNG_MB }, env: {} });
+    task.input = null; // luồng kia đã có bản riêng, giữ thêm ở đây chỉ tốn chỗ
     let ended = false;
     const end = (act: () => void) => {
       if (ended) return;

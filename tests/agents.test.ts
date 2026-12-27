@@ -1,6 +1,4 @@
 /** Agent: hạn giờ, thử lại, soát dữ liệu, chặn kết quả sai, lịch chạy, sổ nhật ký, và ranh giới với bot */
-import { existsSync, readFileSync } from 'fs';
-import { dirname, join, relative, resolve } from 'path';
 import { analyze } from '../apps/api/src/analysis/analyze';
 import type { Analysis } from '../apps/api/src/analysis/types';
 import { Agent, AgentResult, runStep } from '../apps/api/src/agents/agent';
@@ -19,6 +17,7 @@ import { DAY, isOpen } from '../apps/api/src/data/calendar';
 import { closedBy, Frames, group, READ } from '../apps/api/src/data/frames';
 import { fakeBrain, noBrain } from './brain';
 import { fakeDb } from './fake-db';
+import { codeOf, reach, TRADING } from './imports';
 import { Candle, walk } from './walk';
 import { goodAnswer } from './writer';
 const ok = (c: boolean, m: string) => { console.log(c ? 'ok -' : 'FAIL -', m); if (!c) process.exitCode = 1; };
@@ -236,17 +235,8 @@ const has = (r: AgentResult<DataOut>, code: string) => r.issues.some((i) => i.co
   Date.now = realNow; globalThis.setTimeout = slow;
 
   // ---------- Ranh giới: agent không có đường nào tới bot, tài khoản MT5 hay Telegram ----------
-  const root = resolve(__dirname, '../apps/api/src'), seen = new Set<string>(), walkIn = (file: string) => {
-    if (seen.has(file)) return;
-    seen.add(file);
-    for (const m of readFileSync(file, 'utf8').matchAll(/^(?:import|export)\s+(?!type\b)[^;'"]*?from\s+'(\.[^']+)'|require\(['"](\.[^'"]+)['"]\)|import\(['"](\.[^'"]+)['"]\)/gm)) {
-      const base = join(dirname(file), m[1] ?? m[2] ?? m[3]), hit = [`${base}.ts`, join(base, 'index.ts')].find(existsSync);
-      if (hit) walkIn(hit); else throw new Error(`không tìm thấy ${base}`);
-    }
-  };
-  for (const f of ['agents/agents.module.ts', 'agents/agents.controller.ts', 'agents/agents.service.ts', 'analysis/analyze.ts']) walkIn(join(root, f));
-  const reached = [...seen].map((f) => relative(root, f)), forbidden = reached.filter((f) => /^(mt5-|telegram\/|journal\/|daily\/(?!us-open\.ts)|ai\/ai\.)/.test(f));
+  const reached = reach(['agents/agents.module.ts', 'agents/agents.controller.ts', 'agents/agents.service.ts', 'analysis/analyze.ts']), forbidden = reached.filter((f) => TRADING.test(f));
   ok(reached.length > 25 && reached.includes('agents/orchestrator.ts') && !forbidden.length, `từ agent đi hết ${reached.length} file mà không gặp bot, tài khoản MT5, sổ lệnh hay Telegram${forbidden.length ? `: ${forbidden.join(', ')}` : ''}`);
-  const own = reached.filter((f) => /^(agents|analysis)\//.test(f)), code = (f: string) => readFileSync(join(root, f), 'utf8'), doors = own.filter((f) => /^import (?!type)[^;]*from '\.\.\/ai\/llm'/m.test(code(f)));
-  ok(!own.some((f) => /\bfetch\(|https?:\/\/[a-z]/i.test(code(f))) && doors.join() === 'agents/brain.ts', `code của agent không tự gọi mạng, và chỉ gọi AI qua đúng một cửa: ${doors.join()}`);
+  const own = reached.filter((f) => /^(agents|analysis)\//.test(f)), doors = own.filter((f) => /^import (?!type)[^;]*from '\.\.\/ai\/llm'/m.test(codeOf(f)));
+  ok(!own.some((f) => /\bfetch\(|https?:\/\/[a-z]/i.test(codeOf(f))) && doors.join() === 'agents/brain.ts', `code của agent không tự gọi mạng, và chỉ gọi AI qua đúng một cửa: ${doors.join()}`);
 })();

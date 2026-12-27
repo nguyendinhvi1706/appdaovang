@@ -97,7 +97,17 @@ Báo cáo đọc ở trang **Hôm nay**, nhật ký từng bước ở trang **A
 
 Đo trên máy bị ép còn 0,1 CPU, AI trả lời sau 1,5 giây: lượt đầu 7,6 giây, các lượt sau khoảng 4 giây.
 
-Muốn dừng thì tắt công tắc “Cho agent chạy” ở trang Agent. Muốn xoá hẳn thì quay lại bản code cũ rồi chạy các dòng SQL ghi ở đầu hai file sau, theo đúng thứ tự: `apps/api/prisma/migrations/20261227070000_reports/migration.sql` rồi `apps/api/prisma/migrations/20261227040000_agent_runs/migration.sql`.
+Muốn dừng thì tắt công tắc “Cho agent chạy” ở trang Agent. Muốn xoá hẳn thì quay lại bản code cũ rồi chạy các dòng SQL ghi ở đầu ba file sau, theo đúng thứ tự: `apps/api/prisma/migrations/20261227110000_eval_runs/migration.sql`, `apps/api/prisma/migrations/20261227070000_reports/migration.sql` rồi `apps/api/prisma/migrations/20261227040000_agent_runs/migration.sql`.
+
+## Chấm mô hình
+
+Không phải làm gì thêm. Khoảng bốn phút sau khi cập nhật, nếu có mô hình nào chưa có điểm thì máy chủ tự chấm một lần, tránh giờ ra lệnh phiên Mỹ và giờ agent chạy. Chấm xong thì thôi, lần sau khởi động chỉ đọc lại điểm cũ. Mỗi bản tốn chừng 65 KB database.
+
+Đo trên máy bị ép còn 0,1 CPU: mất khoảng 2 phút rưỡi, bộ nhớ cao nhất 291 MB, app vẫn trả lời bình thường trong lúc đó.
+
+Xem ở trang **Mô hình**, hoặc mục `moHinh` của `/api/health`: `ban` là kết luận và điểm của từng bản, `dangCham` là tiến độ, `loi` là lý do nếu hỏng. Máy chủ bị tắt ngang ba lần liền giữa lúc chấm thì nó thôi tự chấm, phải vào trang Mô hình bấm **Chấm lại**.
+
+Muốn xoá hẳn thì quay lại bản code cũ rồi chạy các dòng SQL ghi ở đầu file `apps/api/prisma/migrations/20261227110000_eval_runs/migration.sql`.
 
 ## Giữ máy chủ luôn thức
 

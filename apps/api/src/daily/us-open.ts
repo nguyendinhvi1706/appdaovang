@@ -92,8 +92,8 @@ export function netR(side: Side, entry: number, exit: number, risk: number, stop
   return (side * (exit - entry) - (SPREAD_BP + SLIP_BP * (stopped ? 2 : 1)) * 1e-4 * entry) / risk;
 }
 
-/** Diễn lại một ngày từ nến 5 phút. `now` để biết phần nào chưa xảy ra. */
-export function replayDay(bars: Candle[], date: string, side: Side | 0, now: number): DayState {
+/** Diễn lại một ngày từ nến 5 phút. `now` để biết phần nào chưa xảy ra. need: giờ đầu phiên phải có ít nhất chừng này nến, nến 15 phút thì cần ít hơn. */
+export function replayDay(bars: Candle[], date: string, side: Side | 0, now: number, need = 9): DayState {
   const s: DayState = {
     date, side, phase: 'CHO', rangeStart: utcOf(date, RANGE_START), rangeEnd: utcOf(date, RANGE_END), closeAt: utcOf(date, CLOSE_AT),
     hi: null, lo: null, entry: null, sl: null, risk: null, fill: null, exit: null, r: null, skip: null,
@@ -108,7 +108,7 @@ export function replayDay(bars: Candle[], date: string, side: Side | 0, now: num
 
   const drop = (skip: string): DayState => ({ ...s, phase: 'BO', skip });
   // Nguồn giá lấp nến phẳng vào ngày nghỉ, hoặc thiếu nến: không đủ căn cứ để vào lệnh
-  if (range.length < 9) return drop('Thiếu dữ liệu giá trong giờ đầu phiên Mỹ');
+  if (range.length < need) return drop('Thiếu dữ liệu giá trong giờ đầu phiên Mỹ');
   const risk = s.hi! - s.lo!;
   if (risk < s.hi! * 0.0004) return drop('Thị trường gần như đứng yên');
   if (!side) return drop('Chưa xác định được xu hướng');

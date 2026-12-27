@@ -1,8 +1,11 @@
 'use client';
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import AppShell from '@/components/AppShell';
 import EconomicCalendar from '@/components/EconomicCalendar';
 import { api } from '@/lib/api';
+import { dayOf, noon, Overview, usd } from '@/lib/models';
+import { useLoad } from '@/lib/useLoad';
 
 type Session = { id: string; name: string; hours: string; avgRange: number | null; todayRange: number | null; status: 'chưa mở' | 'đang chạy' | 'đã xong'; pctOfAvg: number | null };
 type Vol = {
@@ -63,6 +66,17 @@ function TodayGauge({ v }: { v: Vol }) {
         Vùng kỳ vọng = đáy hôm nay + ADR và đỉnh hôm nay − ADR. Giá đã đi hết vùng này thì khả năng chạy tiếp trong ngày thấp hơn.
       </p>
     </div>
+  );
+}
+
+/** Con số của mô hình biên độ, chỉ có với vàng. Chưa tải được thì thôi, phần còn lại của trang không phụ thuộc vào nó. */
+function Guess() {
+  const f = useLoad<Overview>('/models').data?.next;
+  if (!f) return null;
+  return (
+    <p className="mt-4 border-t border-border pt-3 text-sm leading-relaxed text-gray-300">
+      Mô hình đoán phiên {dayOf(noon(f.date))} đi khoảng <b className="text-gray-50">{usd(f.usd)} USD</b>, cứ mười phiên thì tám phiên trong khoảng {usd(f.low)} đến {usd(f.high)}. <Link href="/models" className="text-accent underline underline-offset-4">Xem điểm của mô hình</Link>
+    </p>
   );
 }
 
@@ -128,6 +142,7 @@ export default function VolatilityPage() {
                 <p className="text-sm text-red-300 mt-1">Riêng hôm nay biên độ đã vượt mức trung bình ngày ({v.today.pctOfAdr}% ADR).</p>
               )}
               <TodayGauge v={v} />
+              {symbol === 'XAUUSD' && <Guess />}
             </div>
 
             <div className="card grid grid-cols-2 gap-3 content-start text-sm">

@@ -8,6 +8,7 @@ const nav: { group: string; items: { href: string; label: string; icon: string }
   { group: 'Giao dịch', items: [
     { href: '/today', label: 'Hôm nay', icon: '🎯' },
     { href: '/lab', label: 'Kiểm định', icon: '🔬' },
+    { href: '/models', label: 'Mô hình', icon: '📐' },
     { href: '/accounts', label: 'Tài khoản MT5', icon: '💼' },
     { href: '/bot', label: 'Bot giao dịch', icon: '⚡' },
     { href: '/journal', label: 'Nhật ký', icon: '📓' },

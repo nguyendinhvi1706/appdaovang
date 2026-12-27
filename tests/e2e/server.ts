@@ -107,10 +107,13 @@ globalThis.fetch = (async (input: any, o?: RequestInit) => {
 
 (async () => {
   const { PrismaClient } = need('@prisma/client'), db = new PrismaClient();
-  for (const t of ['analysisReport', 'modelVersion', 'agentRun', 'storedFile', 'marketItem', 'sharedItem', 'journalEntry', 'aiSetup', 'thesisLog', 'candleBlock', 'healthEvent', 'appSetting', 'user']) await db[t].deleteMany();
+  for (const t of ['analysisReport', 'evalRun', 'modelVersion', 'agentRun', 'storedFile', 'marketItem', 'sharedItem', 'journalEntry', 'aiSetup', 'thesisLog', 'candleBlock', 'healthEvent', 'appSetting', 'user']) await db[t].deleteMany();
   await db.$disconnect();
   // Kho nến đợi 45 giây rồi mới làm việc để nhường lúc máy chủ khởi động. Ở đây thì làm ngay.
   need('./dist/data/data.service.js').DataService.prototype.onApplicationBootstrap = function () { const run = () => this.tick().catch(console.error); this.timers = [setTimeout(run, 300), setInterval(run, 1000)]; };
   need('./dist/agents/agents.service.js').AgentsService.prototype.onApplicationBootstrap = function () { this.timers = [setInterval(() => this.tick().catch(console.error), 1000)]; };
+  // Kho nến ở đây chỉ dài hơn hai năm nên ba tập học, xác thực, kiểm thử cũng phải ngắn lại
+  need('./dist/evaluation/split.js').SPLITS.splice(0, 3, { id: 'hoc', name: 'Học', from: '2024-06-24', to: '2025-10-31' }, { id: 'xac-thuc', name: 'Xác thực', from: '2025-11-03', to: '2026-03-31' }, { id: 'kiem-thu', name: 'Kiểm thử', from: '2026-04-01', to: '2026-12-03' });
+  need('./dist/evaluation/evaluation.service.js').EvaluationService.prototype.onApplicationBootstrap = function () { this.timers = [setInterval(() => { this.wait = 0; this.tick().catch(console.error); }, 1000)]; }; // kho chưa nạp xong thì hỏi lại ngay, đừng đợi 5 phút
   need('./dist/main.js');
 })().catch((e) => { console.error(e); process.exit(1); });

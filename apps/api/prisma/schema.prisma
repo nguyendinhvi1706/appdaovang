@@ -342,6 +342,7 @@ model ModelVersion {
   params    Json?
   createdAt DateTime         @default(now())
   reports   AnalysisReport[]
+  evals     EvalRun[]
 
   @@unique([name, version, model, hash])
 }
@@ -372,4 +373,25 @@ model AnalysisReport {
   resolvedAt DateTime?
 
   @@index([createdAt])
+}
+
+/// Điểm của một phiên bản mô hình trên một bộ dữ liệu. Chấm lại mà ra y hệt thì chỉ tăng số lần, khác đi thì thành dòng mới.
+model EvalRun {
+  id        String       @id @default(cuid())
+  versionId String
+  version   ModelVersion @relation(fields: [versionId], references: [id])
+  dataHash  String       // mã băm của đúng những nến đã chấm, hai bản chỉ so được khi mã này giống nhau
+  dataTo    DateTime     // nến dừng ở lúc này
+  print     String       // mã băm của toàn bộ kết quả
+  opened    Boolean      // có mở tập kiểm thử không
+  verdict   String       // BI_CHAN | DAT | CHUA_CHAC | KEM, kết luận lúc chấm lần đầu
+  body      Json         // điểm từng tập, từng năm, kết quả dò rò rỉ
+  rows      Json         // từng phiên, để xuất CSV
+  times     Int          @default(1)
+  code      String       // bản code đã chấm lần gần nhất
+  ms        Int
+  createdAt DateTime     @default(now())
+  lastAt    DateTime     @default(now())
+
+  @@unique([versionId, dataHash, print])
 }

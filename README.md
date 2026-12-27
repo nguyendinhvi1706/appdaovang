@@ -97,6 +97,17 @@ Báo cáo hiện ở trang Hôm nay và được lưu trong bảng `AnalysisRepo
 - **Ranh giới**: agent không được có đường nào tới bot, tài khoản MT5, sổ lệnh hay Telegram. `tests/agents.test.ts` đi theo từng dòng import để canh điều này.
 - **Không nhìn trước tương lai**: mọi nến đều đi qua `closedBy` trong `data/frames.ts`. `tests/no-future.test.ts` chạy 250 ngày, mỗi ngày hai lần, một lần như máy chủ đang sống lúc đó và một lần khi kho đã có cả tương lai. Hai lần phải giống nhau từng chữ.
 
+## Chấm mô hình
+
+Module `apps/api/src/evaluation` cho mọi mô hình thi trên cùng một kho nến (05/2012 tới 3/12/2026), rồi dùng bản đang chạy để đoán phiên tới giá đi rộng bao nhiêu. Kết quả ở trang Mô hình và trong bảng `EvalRun`.
+
+- **Ba tập** (`split.ts`): học tới hết 2019, xác thực 2020–2022, kiểm thử từ 2023, giữa hai tập bỏ trống 22 phiên. Đừng đổi các mốc này, đổi là thành đề thi khác và điểm cũ mới không so được nữa.
+- **Thước đo** (`metrics.ts`): MAE và RMSE cho dự báo, R, profit factor và sụt vốn cho luật giao dịch. Con số nào cũng đứng cạnh một cách đoán đơn giản: ADR 14, hoặc giá phá cạnh nào thì theo cạnh đó.
+- **Dò rò rỉ** (`probes.ts`): cắt bỏ tương lai, xáo trộn dữ liệu, và điểm đẹp khó tin. Không qua thì trang Mô hình chỉ hiện lý do, không hiện điểm hay dự báo. `cheats.ts` có tám mô hình cố tình nhìn trước tương lai, lần chấm nào cũng cho chạy qua bộ dò trước, sót một kẻ là cả lượt bị bỏ.
+- **Đếm số lần mở tập kiểm thử** (`judge.ts`): mỗi công thức được xem điểm kiểm thử là một lần, khả năng may rủi được nhân với số lần đó. Luật phiên Mỹ mang sẵn 1.100 lần vì được chọn sau ngần ấy cách thử trên cùng dữ liệu.
+- **Thêm bản mới**: viết một `Forecaster` hay `Rule` rồi thêm vào `MODELS` trong `registry.ts`, máy chủ tự chấm bản nào chưa có điểm. Chỉ được chọn cách làm bằng dữ liệu trước 2023, và phải ghi đã thử bao nhiêu cách vào `tried`. Đừng sửa bản cũ: `tests/evaluation.test.ts` ghim dấu vân tay của từng bản.
+- **Luật phiên Mỹ** được chấm bằng chính các hàm trong `daily/us-open.ts` mà app chạy mỗi ngày, không có bản chép thứ hai.
+
 ## AI Trader
 
 `ai/ai.service.ts` chỉ ghép các phần và hẹn giờ. Việc thật nằm ở `chat-desk.ts` (hỏi đáp), `thesis-desk.ts` và `thesis-lab.ts` (luận điểm và phần kiểm chứng), `setup-maker.ts` và `setup-watch.ts` (tạo và theo dõi setup), `journal-insights.ts`, `usage-book.ts`, `market-context.ts`.

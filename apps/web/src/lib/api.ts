@@ -39,6 +39,12 @@ export async function api<T = any>(path: string, options: RequestInit = {}): Pro
 export async function fetchFile(ref: string): Promise<Blob> {
   return (await request(`/files/${ref.slice(5)}`)).blob();
 }
+/** Tải một file về máy, cũng phải kèm phiên đăng nhập */
+export async function download(path: string, name: string) {
+  const url = URL.createObjectURL(await (await request(path)).blob()), a = document.createElement('a');
+  a.href = url; a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
 export const isStored = (ref?: string | null): ref is `file:${string}` => !!ref && ref.startsWith('file:');
 
 export function logout() {

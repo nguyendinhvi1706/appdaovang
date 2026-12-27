@@ -3,6 +3,7 @@ import { BacktestConfig, runBacktest, Tick } from '../backtest/backtest.engine';
 import { Block, decode, Stored } from '../data/block';
 import { group, Tf } from '../data/frames';
 import { readPart } from '../data/history';
+import { evaluateAll } from '../evaluation/evaluate';
 import type { SeriesPoint } from '../market/macro.service';
 import type { Candle } from '../market/market.service';
 import { Packed, unpack } from './pack';
@@ -32,6 +33,7 @@ export const JOBS = {
   thesis: (p: ThesisInput, tick: Tick) => runThesisBacktest(thesis(p, tick)),
   setups: (p: ThesisInput, tick: Tick) => runSetupBacktest(thesis(p, tick)),
   history: readPart,
+  evaluate: evaluateAll,
 };
 export type Kind = keyof typeof JOBS;
 export type Input<K extends Kind> = Parameters<(typeof JOBS)[K]>[0];

@@ -245,6 +245,31 @@ export class DataService implements OnApplicationBootstrap, OnModuleDestroy {
     const late = lateBy(end - M5, M5, edge), at = late ? Math.floor(end / M15) * M15 : edge;
     return { at, late, stored, frames: await each((tf) => closedBy(all[tf], tf, at).slice(-n)) };
   }
+  // ---------- Cho phần chấm mô hình ----------
+  hasHistory() { return this.usable(); }
+  /** Toàn bộ kho để nguyên dạng nén, tính tới lúc `to`. null khi kho chưa sẵn sàng. */
+  async history(to: number): Promise<{ d1: Block[]; m15: Block[]; m5: Block[] } | null> {
+    if (!(await this.usable())) return null;
+    return { d1: await this.store.raw('1d', 0, to), m15: await this.store.raw('15m', 0, to), m5: await this.store.raw('5m', 0, to) };
+  }
+  /**
+   * Nến ngày và nến 15 phút của các phiên đã đóng, từ ngày giao dịch `from`. Phiên vừa đóng mà nguồn giá chưa gửi đủ nến thì chưa tính,
+   * vì nến ngày bị cụt sẽ làm mọi phép đo sau đó sai theo.
+   */
+  async sessions(from: number): Promise<{ d1: Candle[]; m15: Candle[] } | null> {
+    if (!(await this.usable())) return null;
+    const now = Date.now() / 1000, M5 = STEP['5m'], last = lastClosed(now), edge = dayStart(dayOf((await this.store.extent('5m'))!.to) + 1);
+    const [d1, m15] = await Promise.all([this.store.range('1d', from * DAY, last.day * DAY + 1), this.store.range('15m', dayStart(from), last.close)]);
+    if (last.close <= edge) return { d1, m15 };
+    const fresh = (await this.live(now, last.close)).bars.filter((c) => c.time >= edge && c.time < last.close), tail = fresh[fresh.length - 1];
+    const whole = tail && !lateBy(tail.time, M5, last.close) ? fresh : fresh.filter((c) => c.time < dayStart(last.day));
+    return { d1: d1.concat(group(whole, '1d')), m15: m15.concat(group(whole, '15m')) };
+  }
+  /** Phiên đang chạy đã đi tới đâu. null khi thị trường nghỉ hoặc chưa có nến nào. */
+  async running(): Promise<{ day: number; high: number; low: number; last: number; at: number } | null> {
+    const now = Date.now() / 1000, day = dayOf(now), bars = isOpen(now) ? (await this.live(now)).bars.filter((c) => dayOf(c.time) === day) : [];
+    return bars.length ? { day, high: Math.max(...bars.map((c) => c.high)), low: Math.min(...bars.map((c) => c.low)), last: bars[bars.length - 1].close, at: bars[bars.length - 1].time } : null;
+  }
   /** Giá nến đang lệch nguồn thứ hai bao nhiêu phần trăm. null khi thị trường nghỉ hoặc thiếu một bên. */
   async cross() {
     const now = Date.now() / 1000, f = await this.live(now), last = f.bars[f.bars.length - 1], q: any = last && isOpen(now) ? await this.market.quote(SYMBOL).catch(() => null) : null;

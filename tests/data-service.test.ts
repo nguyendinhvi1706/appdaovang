@@ -172,6 +172,24 @@ const open = (db: ReturnType<typeof fakeDb>) => db.events.filter((e) => !e.resol
   ok(sun.late === 0 && sun.at === at('2027-01-03T04:45:00') && sun.frames['1d'].at(-1)!.time === at('2026-12-31T00:00:00'), 'cuối tuần: không coi là trễ, nến ngày cuối cùng đã đóng vẫn được tính');
   clock = calmClock; t.svc.feed.at = t.svc.feed.tried = 0;
 
+  // Nến cho phần chấm mô hình: chỉ các phiên đã đóng, đủ nến mới tính
+  const hist = await t.svc.history(at('2026-12-03T22:00:00')), flat = (tf: any, b: any[]) => b.flatMap((x) => decode(x, tf)).filter((c) => c.time < at('2026-12-03T22:00:00'));
+  ok(same(flat('5m', hist.m5), cut(at('2026-08-01T00:00:00'), at('2026-12-03T22:00:00'))) && same(flat('15m', hist.m15), group(cut(0, at('2026-12-03T22:00:00')), '15m')) && same(flat('1d', hist.d1), group(cut(0, at('2026-12-03T22:00:00')), '1d')), 'lấy cả kho ở dạng nén để chấm mô hình, đủ từng nến');
+  const dayAt = (iso: string) => at(`${iso}T00:00:00`) / 86400, shut = (iso: string) => session(dayAt(iso))!.close, upTo = (x: any, iso: string) => same(x.d1, group(cut(session(dayAt('2026-12-14'))!.open, shut(iso)), '1d')) && same(x.m15, group(cut(session(dayAt('2026-12-14'))!.open, shut(iso)), '15m'));
+  clock = at('2027-01-05T09:00:00'); const mid = await t.svc.sessions(dayAt('2026-12-14')), went = await t.svc.running(), part5 = cut(session(dayAt('2027-01-05'))!.open, clock + 1);
+  ok(upTo(mid, '2027-01-04') && went.day === dayAt('2027-01-05') && went.high === Math.max(...part5.map((c) => c.high)) && went.low === Math.min(...part5.map((c) => c.low)) && went.last === part5[part5.length - 1].close, 'giữa phiên: phiên đang chạy không nằm trong các phiên đã đóng, và biết nó đã đi tới đâu');
+  clock = shut('2027-01-05') + 600; const done5 = await t.svc.sessions(dayAt('2026-12-14'));
+  ok(upTo(done5, '2027-01-05') && (await t.svc.running()) === null, 'vừa đóng cửa, kho chưa kịp ghi: nối thêm phiên đó từ nguồn giá');
+  clock = at('2027-01-06T03:00:00'); t.svc.feed.at = t.svc.feed.tried = 0;
+  ok(upTo(await t.svc.sessions(dayAt('2026-12-14')), '2027-01-05') && (await t.svc.running())!.day === dayAt('2027-01-06'), 'phiên sau đã mở mà kho vẫn chưa ghi phiên trước: không lẫn nến của phiên đang chạy');
+  clock = shut('2027-01-05') + 600;
+  t.svc.feed.at = t.svc.feed.tried = 0; t.src.st.late = 3 * 3600; const lag = await t.svc.sessions(dayAt('2026-12-14'));
+  ok(upTo(lag, '2027-01-04'), 'nguồn giá chưa gửi hết phiên thì chưa tính phiên đó, vì nến ngày bị cụt sẽ làm sai phép đo');
+  t.src.st.late = 0; clock = at('2027-01-03T05:00:00'); t.svc.feed.at = t.svc.feed.tried = 0;
+  ok(upTo(await t.svc.sessions(dayAt('2026-12-14')), '2026-12-31') && (await t.svc.running()) === null, 'cuối tuần: tới phiên cuối cùng đã đóng, không có phiên nào đang chạy');
+  ok((await boot().svc.history(at('2026-12-03T22:00:00'))) === null && (await boot().svc.sessions(1)) === null && (await boot().svc.hasHistory()) === false && (await t.svc.hasHistory()) === true, 'kho chưa nạp thì trả về trống');
+  clock = calmClock; t.svc.feed.at = t.svc.feed.tried = 0;
+
   // Các kiểu nghỉ
   const say = async (iso: string) => { clock = at(iso); const x: any = await t.svc.status(); return [x.open, x.why, new Date(x.next * 1000).toISOString().slice(0, 16)].join(' '); };
   const keepClock = clock, prevOf = async () => (await t.svc.status()).prev, eve = (d: string) => group(cut(0, session(at(`${d}T00:00:00`) / 86400)!.close), '1d').pop()!.close;
