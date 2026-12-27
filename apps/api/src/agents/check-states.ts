@@ -11,15 +11,20 @@ function frameAt(s: string, at: number) {
   const all = FRAMES.flatMap((f) => [...s.matchAll(f[1])].map((m) => ({ f, at: m.index! }))).sort((a, b) => a.at - b.at);
   return (all.filter((x) => x.at < at).pop() ?? all[0])?.f ?? FRAMES[0];
 }
-const SIDE = /(?<!\p{L})(trên|dưới)\s+(?:(?:cả|mọi|tất cả|hai|các|những|đường|mốc|mức)\s+)*(EMA ?\d+(?: và EMA ?\d+)?|đường trung bình|trung bình|đường EMA|EMA|cả hai|hai đường này)/giu;
+/** Khung của đường trung bình đang được nhắc. "EMA20, EMA50 khung 4 giờ": tên khung đứng ngay sau thì theo nó, không thì theo khung nhắc trước đó. */
+function frameOf(s: string, from: number, end: number, emas: string[], a: Analysis) {
+  const tail = s.slice(end).match(/^[^.,;:]{0,28}/)![0], after = /^\s*(?:khung )?ngày(?!\p{L})/iu.test(tail) ? FRAMES[0] : FRAMES.find((f) => tail.match(f[1])), first = after ?? frameAt(s, from), has = (f: (typeof FRAMES)[number]) => emas.every((n) => a.nums[`${f[2]}Ema${n}`] != null);
+  return has(first) ? first : FRAMES.filter((f) => has(f) && s.match(f[1]))[0] ?? first;
+}
+const SIDE = /(?<!\p{L})(trên|dưới)\s+(?:(?:cả|mọi|tất cả|hai|các|những|đường|mốc|mức)\s+)*(EMA ?\d+(?:(?:,? (?:và|lẫn)|,) (?:cả )?EMA ?\d+)*|đường trung bình|trung bình|đường EMA|EMA|cả hai|hai đường này)/giu;
 const BREAK = /(?:phá|vượt|thủng|xuyên|đóng (?:trên|dưới)|đánh mất|mất)(?: \p{L}+){0,3}? (đỉnh|đáy)(?!\p{L})/giu, FAIL = word('chưa|không|suýt|giữ được', 'iu');
 
 export function wrongStates(text: string, a: Analysis): string[] {
   const out: string[] = [], structure = a.findings.find((f) => f.id === 'structure')!.reasons, rsi = a.nums.rsiD1, speed: Lean = rsi >= 55 ? 1 : rsi <= 45 ? -1 : 0;
   for (const s of text.normalize('NFC').replace(/ ?\{\w+\}/g, '').split(/(?<=[.!?;])\s+/)) {
     for (const m of s.matchAll(SIDE)) {
-      const before = s.slice(0, m.index), clause = before.split(/[,;:]/).pop()!, f = frameAt(s, m.index!), ema = (n: number | string) => a.nums[`${f[2]}Ema${n}`];
-      const left = [...clause.matchAll(/EMA ?(\d+)|(?<!\p{L})(?:giá|vàng)(?!\p{L})/giu)].pop(), mine = left?.[1] ? ema(left[1]) : a.price, named = [...m[2].matchAll(/EMA ?(\d+)/gi)].map((x) => x[1]), theirs = (named.length ? named : f[3]).map(ema);
+      const before = s.slice(0, m.index), clause = before.split(/[,;:]/).pop()!, named = [...m[2].matchAll(/EMA ?(\d+)/gi)].map((x) => x[1]), f = frameOf(s, m.index!, m.index! + m[0].length, named, a), ema = (n: number | string) => a.nums[`${f[2]}Ema${n}`];
+      const left = [...clause.matchAll(/EMA ?(\d+)|(?<!\p{L})(?:giá|vàng)(?!\p{L})/giu)].pop(), mine = left?.[1] ? ema(left[1]) : a.price, theirs = (named.length ? named : f[3]).map(ema);
       if (mine == null || theirs.some((x) => x == null) || FAIL.test(clause)) continue;
       const up = m[1].toLowerCase() === 'trên';
       if (!theirs.every((x) => (up ? mine > x! : mine < x!))) out.push(`${left?.[1] ? `EMA${left[1]}` : 'Giá'} không nằm ${m[1].toLowerCase()} ${named.length ? named.map((n) => `EMA${n}`).join(' và ') : 'các đường trung bình'} của ${f[0]}`);

@@ -4,7 +4,7 @@ import type { NewsItem } from '../market/news';
 import { tidy } from './check-text';
 
 /** Lời dặn AI. Sửa một chữ ở đây thì phải tăng PROMPT_VERSION, để báo cáo nào do lời dặn nào sinh ra còn tra lại được. */
-export const PROMPT_VERSION = '3';
+export const PROMPT_VERSION = '4';
 
 export const NEWS_PROMPT = `Bạn tóm tắt tin cho người theo dõi vàng ở Việt Nam. Bạn nhận một danh sách tin có đánh số, mỗi tin gồm nguồn, tiêu đề và vài chữ mô tả.
 
@@ -46,8 +46,7 @@ KHÔNG ĐƯỢC
 
 CÁCH VIẾT
 - Tiếng Việt đời thường, như nói chuyện với bạn chứ không như bản tin. Mỗi câu một ý, dưới 25 từ, không dùng dấu chấm phẩy.
-- Nói ý nghĩa, đừng chép số liệu. Thay vì liệt kê từng đường EMA thì viết giá đang nằm trên hay dưới các đường trung bình của khung đó.
-- Thuật ngữ thì nói bằng lời: BOS là đi tiếp, CHoCH là đổi chiều, cột MACD dương là lực tăng đang hơn.
+- Nói ý nghĩa, đừng đọc lại từng dòng số liệu. Chỉ kể những điều làm nên kết luận, bỏ bớt điều phụ.
 - Không mở đầu bằng "Hiện tại", "Nhìn chung", "Theo dữ liệu". Không in đậm, không gạch đầu dòng, không ngoặc vuông, không chen tiếng Anh như macro hay trend.
 
 VÍ DỤ VỀ GIỌNG VĂN (của một ngày khác, chỉ học cách nói, nội dung phải theo dữ liệu bên dưới):
@@ -68,8 +67,8 @@ export const reportMessages = (facts: string): LlmMessage[] => [{ role: 'system'
 export const fixMessage = (faults: string[]): LlmMessage => ({ role: 'user', content: `Bài trên có lỗi:\n${faults.slice(0, 8).map((x) => `- ${x}`).join('\n')}\n\nViết lại đủ ba dòng, sửa hết các lỗi này và giữ mọi quy tắc cũ. Không nhắc tới việc sửa lỗi.` });
 
 /** Mấy chữ AI hay dịch sai từ tiếng Anh */
-const MEND: [RegExp, string][] = [[/(k)hiếu nại (?:về )?(?:trợ cấp )?thất nghiệp(?: ban đầu| lần đầu)?/giu, 'đơn xin trợ cấp thất nghiệp lần đầu'], [/(h)àng (?:hóa|hoá) (?:lâu )?bền/giu, 'hàng lâu bền'], [/(d)iều hâu/giu, 'cứng rắn'], [/(b)ồ câu/giu, 'mềm mỏng']];
-const mend = (s: string) => MEND.reduce((t, [re, good]) => t.replace(re, (_, head: string) => (head === head.toUpperCase() ? good[0].toUpperCase() + good.slice(1) : good)), s);
+const MEND: [RegExp, string][] = [[/(k)hiếu nại (?:về )?(?:trợ cấp )?thất nghiệp(?: ban đầu| lần đầu)?/giu, 'đơn xin trợ cấp thất nghiệp lần đầu'], [/(h)àng (?:hóa|hoá) (?:lâu )?bền/giu, 'hàng lâu bền'], [/(d)iều hâu/giu, 'cứng rắn'], [/(b)ồ câu/giu, 'mềm mỏng'], [/(y)\/y(?!\p{L})/giu, 'so với cùng kỳ'], [/(m)\/m(?!\p{L})/giu, 'so với tháng trước'], [/(q)\/q(?!\p{L})/giu, 'so với quý trước'], [/(h)àng hàng/giu, 'hàng']];
+const mend = (s: string) => MEND.reduce((t, [re, good]) => t.replace(re, (_, head: string) => (head === head.toUpperCase() && good !== 'so với cùng kỳ' ? good[0].toUpperCase() + good.slice(1) : good)), s);
 /** Đọc các dòng "[2, 5] câu tóm tắt". null khi AI nói không có tin nào đáng kể. */
 export function parsePoints(text: string): { refs: number[]; text: string }[] | null {
   const s = text.normalize('NFC');
@@ -77,12 +76,14 @@ export function parsePoints(text: string): { refs: number[]; text: string }[] | 
   return !out.length && /KHÔNG CÓ/i.test(s) ? null : out;
 }
 export const PARTS = [['tom-tat', 'TÓM TẮT'], ['gia', 'GIÁ'], ['boi-canh', 'BỐI CẢNH']] as const;
+/** AI thỉnh thoảng viết sai một chữ trong nhãn ("BỐI CẢN"), vẫn phải nhận ra */
+const LABEL: Record<PartId, string> = { 'tom-tat': 'T[ÓO]M T[ẮẤA]T', gia: 'GI[ÁA]', 'boi-canh': 'B[ỐÔO]I C[ẢA]NH?' };
 export type PartId = (typeof PARTS)[number][0];
 /** Tách ba phần. null nếu thiếu phần nào. */
 export function parseParts(text: string): Record<PartId, string> | null {
-  const s = text.normalize('NFC'), names = PARTS.map(([, n]) => n).join('|'), out: Partial<Record<PartId, string>> = {};
+  const s = text.normalize('NFC'), names = Object.values(LABEL).join('|'), out: Partial<Record<PartId, string>> = {};
   for (const m of s.matchAll(new RegExp(`^[\\s#*\\-•]*(${names})\\s*\\**\\s*[:：]\\**([\\s\\S]*?)(?=^[\\s#*\\-•]*(?:${names})\\s*\\**\\s*[:：]|(?![\\s\\S]))`, 'gim'))) {
-    const id = PARTS.find(([, n]) => n === m[1].toUpperCase())![0];
+    const id = PARTS.find(([k]) => new RegExp(`^${LABEL[k]}$`, 'iu').test(m[1]))![0];
     out[id] ??= tidy(m[2].replace(/\s*\n\s*/g, ' '));
   }
   return PARTS.every(([id]) => out[id]) ? (out as Record<PartId, string>) : null;

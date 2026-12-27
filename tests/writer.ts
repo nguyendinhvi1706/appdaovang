@@ -12,7 +12,7 @@ export function goodReport(facts: string, style = 0): string {
     `BỐI CẢNH: ${say(macro, 'Vĩ mô đang thuận cho vàng.', 'Vĩ mô đang bất lợi cho vàng.', 'Vĩ mô chưa đẩy vàng về phía nào.')}${real ? ` Lợi suất thực 10 năm ${real} {real10Bp} sau 5 phiên.` : ''}`,
   ], [
     `**TÓM TẮT:** Vàng đang ở {price}. ${text}.`,
-    `**GIÁ:** Trên khung ngày, EMA50 {d1Ema50} và EMA200 {d1Ema200} là hai mốc để so. ${say(trend, 'Bức tranh lớn vẫn đi lên.', 'Bức tranh lớn vẫn đi xuống.', 'Bức tranh lớn chưa ngã ngũ.')}${has('atrD1') ? ' Biên độ mỗi ngày khoảng {atrD1}.' : ''}`,
+    `**GIÁ:** Trên khung ngày, giá đang nằm ${facts.match(/Khung ngày: giá nằm (trên|dưới) các đường trung bình/)?.[1] ? `${facts.match(/Khung ngày: giá nằm (trên|dưới) các/)![1]} các đường trung bình` : 'giữa hai đường trung bình'}. ${say(trend, 'Bức tranh lớn vẫn đi lên.', 'Bức tranh lớn vẫn đi xuống.', 'Bức tranh lớn chưa ngã ngũ.')}${has('atrD1') ? ' Biên độ mỗi ngày khoảng {atrD1}.' : ''}`,
     `**BỐI CẢNH:** ${say(macro, 'Phần vĩ mô có lợi cho vàng.', 'Phần vĩ mô gây áp lực lên vàng.', 'Phần vĩ mô chưa rõ.')} Mức chắc chắn của app là ${sure}.`,
   ]][style % 2].join('\n');
 }

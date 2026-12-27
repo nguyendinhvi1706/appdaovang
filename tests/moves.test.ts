@@ -55,6 +55,8 @@ for (let i = 0; i < 40; i++) {
     for (const s of ['trên', 'dưới']) { say(`${name}: giá nằm ${s} các đường trung bình.`, side.startsWith(s)); say(`Giá đang ${s} cả EMA${ema[1]} và EMA${ema[3]} của ${name.toLowerCase()}.`, side.startsWith(s)); say(`${name}, EMA${ema[1]} nằm ${s} EMA${ema[3]}.`, ema[2] === s); }
     say(`${name}: giá đang ở giữa hai đường trung bình.`, side === 'ở giữa'); say(`${name} vừa phá đỉnh gần nhất.`, l === 1); say(`${name} đóng dưới đáy {h4Break}, đi tiếp như cũ.`, l === -1);
   }
+  const at = (k: number) => trend[k].text.match(/giá (trên|dưới) cả hai/)?.[1];
+  for (const d of ['trên', 'dưới']) for (const h of ['trên', 'dưới']) say(`Giá đang ${d} EMA50 và EMA200 ngày, và ${h} EMA20, EMA50 khung 4 giờ.`, at(1) === d && at(2) === h);
   say('RSI ngày cho thấy bên mua mạnh hơn.', rsi >= 55); say('RSI ngày cho thấy bên bán đang mạnh hơn.', rsi <= 45); say('RSI ngày đã vào vùng quá mua.', rsi >= 70); say('RSI ngày đang quá bán.', rsi <= 30); say('RSI ngày chưa vào vùng quá mua.', true); say('Lực bán ở khung 4 giờ mạnh lên.', true);
 }
 ok(seen.size >= 5 && !oan.length, `${n} câu tả vị trí giá, phá đỉnh, phá đáy, RSI ở 40 thị trường: không xử oan${list(oan)}`);

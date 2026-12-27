@@ -68,6 +68,11 @@ export function mask(line: string, nums: Record<string, number>, codes: Map<stri
 }
 
 // ---------- Soạn tài liệu ----------
+/** Viết lại các câu nhiều ký hiệu thành lời. AI thấy bảng số thì sẽ chép lại bảng số, thấy lời thì mới kể bằng lời. */
+const plain = (s: string) => s
+  .replace(/EMA\d+ [\d.]+ nằm (trên|dưới) EMA\d+ [\d.]+, giá (trên cả hai|dưới cả hai|ở giữa)/, (_, short, side) => `giá nằm ${side === 'ở giữa' ? 'giữa hai đường trung bình' : `${side.split(' ')[0]} các đường trung bình`}, đường ngắn hạn nằm ${short} đường dài hạn`)
+  .replace(/cột MACD [+−]\d+\.\d+, gần như bằng không/, 'lực hai bên gần như bằng nhau').replace(/cột MACD [+−]\d+\.\d+, /, '')
+  .replace(/(tăng|giảm) tiếp diễn \(BOS\)/, (_, w) => `đi tiếp ${w === 'tăng' ? 'lên' : 'xuống'}`).replace(/ \((?:CHoCH|ATR 14)\)/g, '');
 export function makeBrief(a: Analysis, news: string[]): Brief {
   const codes = new Map<string, Code>(), hide = (s: string) => mask(s, a.nums, codes), by = (id: Finding['id']) => a.findings.find((f) => f.id === id)!;
   codes.set('price', { text: a.price.toFixed(2), kind: 'GIA', frame: null, sign: 0 });
@@ -76,7 +81,7 @@ export function makeBrief(a: Analysis, news: string[]): Brief {
   const head = (f: Finding) => (f.id === 'macro' ? 'VĨ MÔ (lợi suất trái phiếu Mỹ và chỉ số đô la)' : f.name.toUpperCase());
   const facts = [
     `KẾT LUẬN CỦA APP: ${a.text}. Mức chắc chắn ${LEVEL[a.level]}: ${hide(a.why)}.`, 'Giá lúc phân tích: {price}',
-    ...a.findings.map((f) => `\n${head(f)}${f.id === 'volatility' ? '' : `, ${told(f.lean)}`}: ${f.text}.\n${f.reasons.map((r) => `- ${mark(f.id, r.lean)}${hide(r.text)}`).join('\n')}`),
+    ...a.findings.map((f) => `\n${head(f)}${f.id === 'volatility' ? '' : `, ${told(f.lean)}`}: ${f.text}.\n${f.reasons.map((r) => `- ${mark(f.id, r.lean)}${hide(plain(r.text))}`).join('\n')}`),
     `\nCHỖ NGƯỢC NHAU:\n${a.conflicts.map((c) => `- ${hide(c.text)}`).join('\n') || '- Không có'}`,
     ...(a.notes.length ? [`\nLƯU Ý CỦA APP:\n${a.notes.map((n) => `- ${hide(n.replace(/, nên khoảng cắt lỗ[^.]*/, ''))}`).join('\n')}`] : []),
     `\nTIN ĐÃ SOÁT:\n${news.map((n) => `- ${n}`).join('\n') || '- Lượt này không có tin'}`,
