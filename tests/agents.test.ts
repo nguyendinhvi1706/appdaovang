@@ -9,11 +9,18 @@ import { Closed, DataAgent, DataOut, DataSource } from '../apps/api/src/agents/d
 import { orchestrate } from '../apps/api/src/agents/orchestrator';
 import { attemptOf, currentSlot, nextSlot, restUntil } from '../apps/api/src/agents/schedule';
 import { TechnicalAgent } from '../apps/api/src/agents/technical.agent';
+import { PROMPT_HASH } from '../apps/api/src/agents/prompts';
+import { byAi } from '../apps/api/src/agents/report';
+import { ReportAgent } from '../apps/api/src/agents/report.agent';
+import { ResearchAgent } from '../apps/api/src/agents/research.agent';
+import { ReviewAgent } from '../apps/api/src/agents/review.agent';
 import { ValidationAgent } from '../apps/api/src/agents/validation.agent';
 import { DAY, isOpen } from '../apps/api/src/data/calendar';
 import { closedBy, Frames, group, READ } from '../apps/api/src/data/frames';
+import { fakeBrain, noBrain } from './brain';
 import { fakeDb } from './fake-db';
 import { Candle, walk } from './walk';
+import { goodAnswer } from './writer';
 const ok = (c: boolean, m: string) => { console.log(c ? 'ok -' : 'FAIL -', m); if (!c) process.exitCode = 1; };
 const at = (iso: string) => Date.parse(`${iso}Z`) / 1000, wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -31,7 +38,7 @@ const gold = walk(Infinity, 300, 9, { start: at('2025-10-01T00:00:00'), end: at(
 const upTo = (t: number, n = 1200): Frames => { const c = gold.filter((x) => x.time + 300 <= t); return Object.fromEntries(READ.map((tf) => [tf, closedBy(group(c, tf), tf, t).slice(-n)])) as Frames; };
 const BASE = upTo(NOW), macroNow: any = { time: '', fredConfigured: true, rates: { y10: null, real10: { last: { date: '2026-12-04', value: 1.8 }, change5dBp: 2, history: [] }, breakeven10: null, y2: null }, dxy: { value: 99, change5dPct: 0.1, history: [], source: 'ICE-6 cặp', asOf: '2026-12-08', fallback: false }, surprises: [], upcoming: [], recent: [], errors: [] };
 const source = (o: Partial<Closed> = {}, more: Partial<DataSource> = {}) => { const calls = { macro: 0, cross: 0 }; return { calls, closed: async () => ({ at: NOW, late: 0, stored: true, frames: BASE, ...o }), cross: async () => { calls.cross++; return null; }, macro: async () => { calls.macro++; return macroNow; }, ...more }; };
-const ctx = (now = NOW + 60) => ({ signal: new AbortController().signal, now: () => now * 1000 }), look = (s: DataSource, now?: number) => new DataAgent(s).run({ until: NOW }, ctx(now));
+const ctx = (now = NOW + 60) => ({ signal: new AbortController().signal, now: () => now * 1000, attempt: 1, until: now * 1000 + 30_000 }), look = (s: DataSource, now?: number) => new DataAgent(s).run({ until: NOW }, ctx(now));
 const has = (r: AgentResult<DataOut>, code: string) => r.issues.some((i) => i.code === code);
 
 (async () => {
@@ -73,15 +80,23 @@ const has = (r: AgentResult<DataOut>, code: string) => r.issues.some((i) => i.co
   ok(short.status === 'LOI' && has(short, 'IT_NEN'), `ít nến quá thì dừng: ${short.issues[0].text}`);
 
   // ---------- Bộ điều phối ----------
-  const agents = (x: DataSource) => ({ data: new DataAgent(x), technical: new TechnicalAgent(), validation: new ValidationAgent() }), order: string[] = [];
+  const agents = (x: DataSource, brain = noBrain(), news: any = async () => []) => ({ data: new DataAgent(x), technical: new TechnicalAgent(), research: new ResearchAgent({ news }, brain), validation: new ValidationAgent(), report: new ReportAgent(brain), review: new ReviewAgent() }), order: string[] = [];
   const full = await orchestrate(agents(source()), NOW, { deadline: far(), now: () => (NOW + 60) * 1000, onStart: (a) => { order.push(a); }, onStep: (l, n) => { order.push(`${l.agent}:${n}`); } });
-  ok(full.ok && order.join() === 'data,data:1,technical,technical:2,validation,validation:3' && full.validation!.verdict !== 'CHAN', `ba agent chạy lần lượt: ${full.validation!.verdict}, ${full.analysis!.text}`);
+  ok(full.ok && order.join() === 'data,data:1,technical,technical:2,research,research:3,validation,validation:4,report,report:5,validation,validation:6' && full.validation!.verdict !== 'CHAN' && full.report!.title === full.analysis!.text, `năm agent chạy lần lượt sáu bước: ${full.validation!.verdict}, ${full.analysis!.text}`);
   const size = JSON.stringify(full.steps).length;
-  ok(size < 20_000 && !JSON.stringify(full.steps[0]).includes('"open"') && (full.steps[0].output as any).print.length === 12, `nhật ký một lượt ${(size / 1000).toFixed(1)} KB, giữ dấu vân tay của nến thay vì chép cả nghìn nến`);
+  ok(size < 26_000 && !JSON.stringify(full.steps[0]).includes('"open"') && (full.steps[0].output as any).print.length === 12, `nhật ký một lượt ${(size / 1000).toFixed(1)} KB, giữ dấu vân tay của nến thay vì chép cả nghìn nến`);
+  // Lưới cuối: agent Báo cáo có hỏng hay làm sai thì bản cuối vẫn phải đúng
+  const swap = (o: object) => orchestrate(Object.assign(agents(source()), o) as any, NOW, { deadline: far(), now: () => (NOW + 60) * 1000, pauseMs: 1 }), fake = (id: string, run: (x: any) => any) => ({ id, version: '1', name: id === 'report' ? 'Báo cáo' : 'Tin tức', task: '', limits: { timeoutMs: 500, maxCalls: 0, maxTokens: 0, retries: 0 }, run: async (x: any) => run(x), log: () => ({ input: null, output: null }) });
+  const sly = await swap({ report: fake('report', (x) => ({ status: 'OK', issues: [], data: { ...byAi(x, { 'tom-tat': 'Vàng vừa chạm 9876.54 rồi quay đầu đi xuống trong phiên này.', gia: 'Giá đang nằm dưới các đường trung bình của khung ngày.', 'boi-canh': 'Bối cảnh chưa có gì thay đổi so với lần trước.' }, 'gia/lap-1'), drafts: [] } })) });
+  ok(sly.ok && sly.report!.by === 'CODE' && /lần soát cuối/.test(sly.report!.reason!) && !JSON.stringify(sly.report).includes('9876.54') && sly.steps.map((x) => x.agent).join() === 'data,technical,research,validation,report,validation,validation', 'agent Báo cáo nộp bài có số lạ mà tưởng là đúng: lần soát cuối chặn, code viết bản khác rồi soát lại');
+  const crash = await swap({ report: fake('report', () => { throw new Error('hỏng bất ngờ'); }) }), mute = await swap({ research: fake('research', () => { throw new Error('hỏng bất ngờ'); }) });
+  ok(crash.ok && crash.report!.by === 'CODE' && crash.error === 'Báo cáo: hỏng bất ngờ' && mute.ok && !mute.error && mute.report!.missing.join() === 'tin tức', 'agent Báo cáo hoặc Tin tức hỏng hẳn: lượt chạy vẫn xong, vẫn có báo cáo, thiếu gì thì ghi rõ');
+  const wall = await swap({ review: { ...fake('validation', (x) => ({ status: 'OK', issues: [], data: { verdict: 'CHAN', checks: [] } })), name: 'Kiểm tra báo cáo' } }), stop = await swap({ validation: { ...fake('validation', () => ({ status: 'OK', issues: [], data: { verdict: 'CHAN', checks: [], held: null } })), name: 'Kiểm tra' } });
+  ok(wall.ok && wall.report === null && stop.ok && stop.report === null && stop.steps.slice(-2).every((x) => x.status === 'BO_QUA'), 'soát mãi không đạt, hoặc số liệu đã bị chặn từ trước: không hiện báo cáo nào');
   const lean500 = await orchestrate(agents(source({ stored: false, frames: upTo(NOW, 500) })), NOW, { deadline: far(), now: () => (NOW + 60) * 1000 });
   ok(lean500.ok && lean500.validation!.verdict === 'CANH_BAO' && lean500.analysis!.level !== 'CAO', 'kho nến đang tắt, chỉ có 500 nến mỗi khung: vẫn chạy trọn lượt, có cảnh báo');
   const cut = await orchestrate(agents(source({ late: 9999 })), NOW, { deadline: far(), pauseMs: 1 });
-  ok(!cut.ok && cut.steps.map((x) => x.status).join() === 'LOI,BO_QUA,BO_QUA' && /^Dữ liệu: Nến mới nhất trễ 167 phút/.test(cut.error!), `bước dữ liệu hỏng thì hai bước sau không chạy: ${cut.error}`);
+  ok(!cut.ok && cut.steps.map((x) => x.status).join() === 'LOI,BO_QUA,BO_QUA,BO_QUA,BO_QUA,BO_QUA' && !cut.report && /^Dữ liệu: Nến mới nhất trễ 167 phút/.test(cut.error!), `bước dữ liệu hỏng thì các bước sau không chạy: ${cut.error}`);
 
   // ---------- Kiểm tra: cài lỗi vào kết quả, lỗi nào cũng phải bị chặn ----------
   const data: DataOut = { at: NOW, frames: BASE, macro: null, doubts: [], score: 100, late: 0, stored: true }, honest = analyze(data), check = async (a: Analysis, x = data) => (await new ValidationAgent().run({ data: x, analysis: a })).data!;
@@ -121,9 +136,11 @@ const has = (r: AgentResult<DataOut>, code: string) => r.issues.some((i) => i.co
   // ---------- Dịch vụ: chạy nhiều ngày trên máy chủ giả ----------
   let clock = vn('2026-12-08T10:00'); const realNow = Date.now; Date.now = () => clock * 1000;
   const world = { dead: false, calls: 0, loading: false };
+  const paper = [['US weekly claims at 214K, forecast 223K', 2], ['Vàng thế giới tăng khi đồng USD suy yếu', 5], ['Fed holds rate steady, Powell cites inflation', 9]].map(([title, h]) => ({ title: title as string, description: '', source: 'Báo thử', link: `https://tin.thu/${h}`, h: h as number }));
   const boot = (db = fakeDb()) => {
     const closed = async (until: number) => { world.calls++; if (world.dead) throw new Error('kho chết'); const t = Math.floor(until / 900) * 900; return { at: t, late: 0, stored: true, frames: upTo(t) }; };
-    const svc: any = new AgentsService(db.prisma, { closed, cross: async () => null, get settled() { return !world.loading; } } as any, { snapshot: async () => macroNow } as any);
+    const svc: any = new AgentsService(db.prisma, { closed, cross: async () => null, get settled() { return !world.loading; }, brief: () => ({ kho: 'XONG', ghiToi: '2026-12-07', chatLuong: 100 }), trouble: async () => null } as any,
+      { snapshot: async () => macroNow, peek: () => macroNow, calendar: async () => week } as any, { news: async () => paper.map(({ h, ...n }) => ({ ...n, pubDate: new Date((clock - h * 3600) * 1000).toISOString() })), newsStatus: () => ({ A: 5, B: 'HTTP 403', C: 4, D: 9 }) } as any);
     for (const k of ['log', 'warn', 'error']) svc.log[k] = () => {};
     const settle = async () => { for (let i = 0; i < 400 && svc.running; i++) await wait(10); };
     return { db, svc, settle, tick: async () => { await svc.tick(); await settle(); } };
@@ -131,10 +148,11 @@ const has = (r: AgentResult<DataOut>, code: string) => r.issues.some((i) => i.co
   const slow = globalThis.setTimeout; (globalThis as any).setTimeout = (f: any, ms: number, ...a: any[]) => slow(f, ms >= 1000 && ms <= 2000 ? 1 : ms, ...a); // các quãng nghỉ trước khi thử lại
   const go = async (x: ReturnType<typeof boot>, to: number, by = 60) => { while (clock < to) { clock += by; await x.tick(); } };
 
+  const week: any[] = [['2026-12-08T13:30:00.000Z', 'JOLTS Job Openings', 'High', '7.1M'], ['2026-12-10T13:30:00.000Z', 'CPI m/m', 'High', '0.3%'], ['2026-12-10T15:00:00.000Z', 'Final Wholesale Inventories m/m', 'Low', '']].map(([time, title, impact, forecast]) => ({ time, title, impact, forecast, previous: '', country: 'USD' }));
   const one = boot(); world.loading = true; await one.tick();
   ok(one.db.runs.length === 0, 'kho nến đang nạp dở: đợi nạp xong mới chạy');
   world.loading = false; await one.tick();
-  ok(one.db.runs.length === 1 && one.db.runs[0].trigger === 'DAU' && one.db.runs[0].status === 'XONG' && one.db.steps.length === 3, 'chưa có lượt nào: tự chạy lượt đầu để trang không trống');
+  ok(one.db.runs.length === 1 && one.db.runs[0].trigger === 'DAU' && one.db.runs[0].status === 'XONG' && one.db.steps.length === 6 && one.db.reports.length === 1, 'chưa có lượt nào: tự chạy lượt đầu để trang không trống');
   const saved = one.db.runs[0];
   ok(saved.verdict && saved.level && saved.price > 0 && +saved.asOf === (vn('2026-12-08T09:45')) * 1000 && saved.version === 'local' && saved.endedAt, `sổ ghi đủ: ${saved.verdict}, ${saved.text}, số liệu tới 09:45`);
   const reads = one.db.st.reads, writes = one.db.st.writes, asked = world.calls;
@@ -151,11 +169,11 @@ const has = (r: AgentResult<DataOut>, code: string) => r.issues.some((i) => i.co
   ok(both.filter((x) => x === 'chạy').length === 1 && both.some((x) => /Đang có một lượt chạy/.test(x)), 'sang ngày mới bấm lại được, bấm hai lần liền thì chỉ một lượt chạy');
   world.dead = true; const broke = await press(); world.dead = false;
   const lastRun = one.db.runs.find((r) => r.id === broke)!;
-  ok(lastRun.status === 'LOI' && lastRun.error === 'Dữ liệu: kho chết' && one.db.steps.filter((s) => s.runId === broke).map((s) => `${s.agent} ${s.status} ${s.attempts}`).join() === 'data LOI 2,technical BO_QUA 0,validation BO_QUA 0' && (await one.svc.overview()).manual.used === 1, 'lượt hỏng: ghi rõ bước nào hỏng, đã thử mấy lần, và không trừ vào số lượt bấm tay');
+  ok(lastRun.status === 'LOI' && lastRun.error === 'Dữ liệu: kho chết' && one.db.steps.filter((s) => s.runId === broke).map((s) => `${s.agent} ${s.status} ${s.attempts}`).join() === 'data LOI 2,technical BO_QUA 0,research BO_QUA 0,validation BO_QUA 0,report BO_QUA 0,validation BO_QUA 0' && (await one.svc.overview()).manual.used === 1, 'lượt hỏng: ghi rõ bước nào hỏng, đã thử mấy lần, và không trừ vào số lượt bấm tay');
   const real = one.svc.agents.technical.log; one.svc.agents.technical.log = () => { throw new Error('ghi nhật ký hỏng'); }; clock += 60; const odd = await press(); one.svc.agents.technical.log = real;
   const oddRun = one.db.runs.find((r) => r.id === odd)!; ok(oddRun.status === 'LOI' && oddRun.error === 'Bộ điều phối: ghi nhật ký hỏng' && !one.svc.running, 'bộ điều phối hỏng bất ngờ: vẫn ghi đúng lý do và không kẹt ở "đang chạy"');
   const view = await one.svc.overview();
-  ok(view.latest.run.id !== broke && view.latest.analysis.findings.length === 5 && view.runs[0].id === odd && view.runs[1].id === broke && view.agents.length === 3 && view.agents.every((a: any) => a.last.status), 'trang Agent vẫn hiện lượt tốt gần nhất, danh sách có cả lượt hỏng');
+  ok(view.latest.run.id !== broke && view.latest.analysis.findings.length === 5 && view.runs[0].id === odd && view.runs[1].id === broke && view.agents.length === 5 && view.agents.every((a: any) => a.last.status), 'trang Agent vẫn hiện lượt tốt gần nhất, danh sách có cả lượt hỏng');
   clock = vn('2026-12-09T22:20');
   ok(/^409 Agent nghỉ quanh giờ ra lệnh phiên Mỹ. Chạy lại được từ 22:45/.test(await press()), 'quanh giờ ra lệnh phiên Mỹ thì không cho chạy');
 
@@ -182,7 +200,33 @@ const has = (r: AgentResult<DataOut>, code: string) => r.issues.some((i) => i.co
   clock = vn('2026-12-14T21:02'); const flaky = boot(); await flaky.svc.overview(); flaky.db.st.failWrites = 3; await flaky.tick();
   ok((await flaky.svc.overview()).latest?.analysis?.findings.length === 5, 'database rớt giữa lượt: kết quả vẫn hiện từ RAM, lượt chạy không hỏng theo');
   const found = await one.svc.detail(one.db.runs[1].id).catch(() => null), lost = await one.svc.detail('khong-co').catch((e: any) => e.status);
-  ok(found?.steps.length === 3 && found.run.slot === '2026-12-08 13:30 #1' && lost === 404, 'mở lại được nhật ký của một lượt cũ');
+  ok(found?.steps.length === 6 && found.run.slot === '2026-12-08 13:30 #1' && lost === 404, 'mở lại được nhật ký của một lượt cũ');
+
+  // Báo cáo: lưu, hiện, mở lại, và lượng AI đã dùng
+  const day1 = await flaky.svc.today();
+  ok(day1.report?.body.parts.length === 3 && day1.report.body.by === 'CODE' && /khoá AI/.test(day1.report.body.reason) && flaky.db.reports.length === 0, 'database rớt lúc ghi báo cáo: trang Hôm nay vẫn có báo cáo để đọc');
+  const kept = one.db.reports.find((r) => r.runId === saved.id)!, byHand = one.db.versions.filter((v) => v.model === 'code');
+  ok(kept.by === 'CODE' && kept.text === saved.text && kept.price === saved.price && +kept.asOf === +saved.asOf && kept.body.parts.length === 3 && kept.calls === 0 && kept.resolvedAt === undefined && byHand.length === 1 && byHand[0].name === 'bao-cao' && byHand[0].hash === PROMPT_HASH && one.db.reports.every((r) => r.versionId === byHand[0].id), `mỗi lượt chạy xong có một báo cáo, ${one.db.reports.length} bài dùng chung một dòng phiên bản`);
+  ok(one.db.reports.length === one.db.runs.filter((r) => r.status === 'XONG' && r.verdict !== 'CHAN').length, 'lượt hỏng thì không có báo cáo');
+  clock = vn('2026-12-14T10:00'); const smart = boot(); let talks = 0;
+  smart.svc.brain.closed = () => null; smart.svc.brain.ask = async function (q: any) { this.count++; return { text: goodAnswer(q.messages, talks++), model: 'gia/lap-1', tokens: 900 }; };
+  for (const d of [15, 16, 17, 18]) for (const h of ['13:32', '21:02']) { clock = vn(`2026-12-${d}T${h}`); await smart.tick(); }
+  const seenNow = await smart.svc.today(), ids = smart.db.reports.map((r) => r.id).reverse();
+  ok(seenNow.report.id === ids[0] && seenNow.older.map((r: any) => r.id).join() === ids.slice(1, 6).join() && seenNow.older[0].title && !('body' in seenNow.older[0]), `trang Hôm nay có báo cáo mới nhất và ${seenNow.older.length} báo cáo trước đó, theo đúng thứ tự`);
+  ok(seenNow.report.body.by === 'AI' && seenNow.report.model === 'gia/lap-1' && seenNow.report.calls === 2 && seenNow.report.tokens === 1800 && smart.db.versions.length === 1 && seenNow.report.body.points.some((x: any) => x.kind === 'TIN' && x.sources[0].url === 'https://tin.thu/5'), 'báo cáo do AI viết: ghi đúng model, số lần gọi, và tin nào cũng có đường dẫn');
+  ok(seenNow.events.rows.every((e: any) => e.name && e.t) && seenNow.status.map((x: any) => x.id).join() === 'gia,kho,vi-mo,tin,agent,ai' && /3 trên 4 nguồn đọc được, hỏng B/.test(seenNow.status[3].text), `trạng thái: ${seenNow.status[3].text}; ${seenNow.status[5].text}`);
+  const readsNow = smart.db.st.reads; await smart.svc.today(); await smart.svc.report(ids[3]); const quietly = smart.db.st.reads === readsNow, deep = boot(smart.db);
+  ok(quietly && (await deep.svc.today()).report.id === ids[0], 'mở trang Hôm nay và báo cáo gần đây chỉ đọc RAM; khởi động lại vẫn còn báo cáo');
+  ok(deep.svc.brain.used() === smart.svc.brain.used() && deep.svc.brain.used() === (await smart.svc.overview()).ai.used, `khởi động lại: nhớ đúng số lần đã gọi AI hôm nay (${deep.svc.brain.used()})`);
+  smart.svc.reports.push(...Array.from({ length: 20 }, () => smart.svc.reports[0])); clock = vn('2026-12-21T13:32'); await smart.tick();
+  ok(smart.svc.reports.length === 14 && smart.svc.reports[0].id === smart.db.reports.at(-1).id, 'RAM chỉ giữ 14 báo cáo gần nhất');
+  for (let i = 0; i < 9; i++) smart.db.reports.unshift({ ...smart.db.reports[0], id: `xua${i}`, runId: `x${i}`, createdAt: new Date(+smart.db.reports[0].createdAt - 86400_000) });
+  ok((await deep.svc.report('xua8')).body.title && (await deep.svc.report('khong-co').catch((e: any) => e.status)) === 404, 'báo cáo cũ hơn thì đọc từ database, mã sai thì báo không tìm thấy');
+
+  // Bản code mới trên một database đã có lượt chạy của bản cũ
+  clock = vn('2026-12-22T10:00'); const upgraded = boot(); upgraded.db.runs.push({ id: 'cu', trigger: 'LICH', slot: '2026-12-21 21:00 #1', status: 'XONG', startedAt: new Date((clock - 13 * 3600) * 1000), version: 'ban-cu' }); world.dead = true;
+  await go(upgraded, clock + 600); world.dead = false; await go(upgraded, clock + 600);
+  ok(upgraded.db.runs.length === 2 && upgraded.db.runs[1].trigger === 'DAU' && upgraded.db.runs[1].status === 'LOI', 'bản mới lên mà chưa có báo cáo nào: tự chạy một lượt, hỏng thì không chạy đi chạy lại');
   Date.now = realNow; globalThis.setTimeout = slow;
 
   // ---------- Ranh giới: agent không có đường nào tới bot, tài khoản MT5 hay Telegram ----------
@@ -197,6 +241,6 @@ const has = (r: AgentResult<DataOut>, code: string) => r.issues.some((i) => i.co
   for (const f of ['agents/agents.module.ts', 'agents/agents.controller.ts', 'agents/agents.service.ts', 'analysis/analyze.ts']) walkIn(join(root, f));
   const reached = [...seen].map((f) => relative(root, f)), forbidden = reached.filter((f) => /^(mt5-|telegram\/|journal\/|daily\/(?!us-open\.ts)|ai\/ai\.)/.test(f));
   ok(reached.length > 25 && reached.includes('agents/orchestrator.ts') && !forbidden.length, `từ agent đi hết ${reached.length} file mà không gặp bot, tài khoản MT5, sổ lệnh hay Telegram${forbidden.length ? `: ${forbidden.join(', ')}` : ''}`);
-  const own = reached.filter((f) => /^(agents|analysis)\//.test(f)).map((f) => readFileSync(join(root, f), 'utf8')).join('\n');
-  ok(!/\bfetch\(|https?:\/\/|groq|openai/i.test(own), 'code của agent không tự gọi mạng và không gọi AI');
+  const own = reached.filter((f) => /^(agents|analysis)\//.test(f)), code = (f: string) => readFileSync(join(root, f), 'utf8'), doors = own.filter((f) => /^import (?!type)[^;]*from '\.\.\/ai\/llm'/m.test(code(f)));
+  ok(!own.some((f) => /\bfetch\(|https?:\/\/[a-z]/i.test(code(f))) && doors.join() === 'agents/brain.ts', `code của agent không tự gọi mạng, và chỉ gọi AI qua đúng một cửa: ${doors.join()}`);
 })();

@@ -77,14 +77,22 @@ Tắt công tắc “Dùng kho nến” ở trang Thị trường thì mọi tra
 
 Module `apps/api/src/analysis` đọc thị trường: xu hướng, động lượng, cấu trúc, vĩ mô, biến động, những chỗ ngược nhau và mức chắc chắn. Toàn hàm thuần, không gọi AI: cùng số liệu thì luôn ra cùng kết quả. Các con số app trích dẫn về chính nó nằm ở `measured.ts`, đổi cách tính thì phải đo lại.
 
-Module `apps/api/src/agents` chạy ba agent nối tiếp vào 13:30 và 21:00 giờ Việt Nam mỗi ngày giao dịch, và khi có người bấm (tối đa 3 lượt mỗi ngày):
+Module `apps/api/src/agents` chạy năm agent nối tiếp vào 13:30 và 21:00 giờ Việt Nam mỗi ngày giao dịch, và khi có người bấm (tối đa 3 lượt mỗi ngày):
 
-| Agent | Việc | Hạn giờ |
-| --- | --- | --- |
-| Dữ liệu (`data.agent.ts`) | Lấy nến bốn khung và vĩ mô, soát thiếu, trễ, lệch | 30 giây |
-| Phân tích (`technical.agent.ts`) | Gọi `analysis/` | 10 giây |
-| Kiểm tra (`validation.agent.ts`) | Soát lại từng con số, mức giá, lời văn. Sai thì chặn | 5 giây |
+| Agent | Việc | Hạn giờ | Gọi AI |
+| --- | --- | --- | --- |
+| Dữ liệu (`data.agent.ts`) | Lấy nến bốn khung và vĩ mô, soát thiếu, trễ, lệch | 30 giây | Không |
+| Phân tích (`technical.agent.ts`) | Gọi `analysis/` | 10 giây | Không |
+| Tin tức (`research.agent.ts`) | Chọn tin đáng đọc, tóm tắt, đối chiếu từng ý với tin gốc | 60 giây | 1 lần |
+| Kiểm tra (`validation.agent.ts`, `review.agent.ts`) | Soát số liệu trước khi viết và soát cả bài sau khi viết. Sai thì chặn | 5 giây | Không |
+| Báo cáo (`report.agent.ts`) | Kể lại số liệu đã duyệt cho dễ hiểu | 90 giây | Tối đa 2 lần |
 
+Báo cáo hiện ở trang Hôm nay và được lưu trong bảng `AnalysisReport`.
+
+- **AI không được cầm con số nào của app**: `brief.ts` thay mọi con số bằng mã như `{rsiD1}`, AI chép mã, app điền số thật vào sau. Rồi `check-text.ts` soát bài: số lạ, số gắn nhầm chỗ, tên lạ, nói ngược số liệu, đoán giá, khuyên lệnh. Bài sai thì bắt viết lại một lần, vẫn sai thì code tự viết. Ý nào về tin tức cũng kèm đường dẫn tới trang gốc.
+- **AI hỏng thì báo cáo vẫn ra**: hết lượt, mất mạng hay trả lời sai mẫu đều rơi về bản do code viết (`byCode` trong `report.ts`). `tests/report-gate.test.ts` diễn lại 30 ngày với AI ngoan, AI cố tình nói dối và AI chết hẳn để canh hai điều trên.
+- **Chỉ một cửa gọi AI** là `brain.ts`: tối đa 15 lần mỗi ngày, và khi nhà cung cấp báo còn từ 10 lượt trở xuống thì nhường hết cho phần hỏi đáp.
+- **Sửa lời dặn AI** trong `prompts.ts` thì phải tăng `PROMPT_VERSION`. Bảng `ModelVersion` ghi lời dặn và model nào đã viết báo cáo nào.
 - **Thêm agent**: viết theo khuôn `Agent` trong `agent.ts` rồi xếp vào `orchestrator.ts`. Bộ điều phối lo hạn giờ, thử lại một lần và ghi nhật ký vào `AgentRun`, `AgentStep`.
 - **Ranh giới**: agent không được có đường nào tới bot, tài khoản MT5, sổ lệnh hay Telegram. `tests/agents.test.ts` đi theo từng dòng import để canh điều này.
 - **Không nhìn trước tương lai**: mọi nến đều đi qua `closedBy` trong `data/frames.ts`. `tests/no-future.test.ts` chạy 250 ngày, mỗi ngày hai lần, một lần như máy chủ đang sống lúc đó và một lần khi kho đã có cả tương lai. Hai lần phải giống nhau từng chữ.

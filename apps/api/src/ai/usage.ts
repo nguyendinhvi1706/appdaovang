@@ -2,19 +2,28 @@
  * Đếm lượng AI đã dùng mỗi ngày (giờ Việt Nam). Gói miễn phí chỉ cho một số lượt mỗi ngày, hết là mọi chỗ dùng AI đều tắt,
  * nên phải biết đang dùng tới đâu trước khi thêm việc cho AI.
  */
-export type AiKind = 'chat' | 'setup' | 'journal';
+export type AiKind = 'chat' | 'setup' | 'journal' | 'agent';
 export type AiDay = { d: string; calls: number; failed: number; limited: number; tokensIn: number; tokensOut: number; by: Partial<Record<AiKind, number>> };
 export type AiQuota = { limit: number; left: number; at: number };
+/** Token còn được dùng trong phút này, tính lúc `at`. Hạn mức hồi dần, tới `full` thì đầy lại. */
+export type AiPace = { limit: number; left: number; at: number; full: number };
 
 const KEEP_DAYS = 40;
 export const vnDate = (ms: number) => new Date(ms + 7 * 3600_000).toISOString().slice(0, 10);
 const blank = (d: string): AiDay => ({ d, calls: 0, failed: 0, limited: 0, tokensIn: 0, tokensOut: 0, by: {} });
 const num = (x: unknown) => { const n = Number(x); return x != null && x !== '' && Number.isFinite(n) && n >= 0 ? n : null; };
+/** "1m2.5s", "7.66s" hay "120ms" ra mili giây */
+export function durationMs(text: string | null | undefined): number | null {
+  const m = String(text ?? '').trim().match(/^(?:(\d+)h)?(?:(\d+)m(?!s))?(?:([\d.]+)s)?(?:([\d.]+)ms)?$/);
+  return m && m[0] ? ((+(m[1] ?? 0) * 60 + +(m[2] ?? 0)) * 60 + +(m[3] ?? 0)) * 1000 + +(m[4] ?? 0) : null;
+}
 
 export class AiMeter {
   days: AiDay[] = [];
   /** Số lượt nhà cung cấp báo còn lại, đúng hơn số tự đếm vì không mất khi máy chủ khởi động lại */
   quota: AiQuota | null = null;
+  /** Hạn mức token mỗi phút, để việc chạy nền biết phải đợi bao lâu */
+  pace: AiPace | null = null;
   /** Gọi sau mỗi lần đếm, để nơi khác lưu lại */
   onChange: () => void = () => {};
 
@@ -34,6 +43,8 @@ export class AiMeter {
     x.tokensOut += num(r.usage?.completion_tokens) ?? 0;
     const limit = num(r.headers?.get('x-ratelimit-limit-requests')), left = num(r.headers?.get('x-ratelimit-remaining-requests'));
     if (limit != null && left != null) this.quota = { limit, left, at: now };
+    const size = num(r.headers?.get('x-ratelimit-limit-tokens')), rest = num(r.headers?.get('x-ratelimit-remaining-tokens'));
+    if (size && rest != null) this.pace = { limit: size, left: rest, at: now, full: now + (durationMs(r.headers?.get('x-ratelimit-reset-tokens')) ?? 60_000) };
     this.onChange();
   }
 

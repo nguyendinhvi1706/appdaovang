@@ -75,6 +75,12 @@ export function isOpen(t: number): boolean {
 export function lastClosed(t: number): Session {
   for (let d = dayOf(t); ; d--) { const s = session(d); if (s && s.close <= t) return s; }
 }
+/** Giờ mở của phiên đã đóng thứ n tính lùi từ lúc t */
+export function sessionsBack(t: number, n: number): number {
+  let s = lastClosed(t);
+  for (let d = s.day - 1, k = 1; k < n; d--) { const x = session(d); if (x) { s = x; k++; } }
+  return s.open;
+}
 /** Phiên đang chạy, hoặc phiên sắp mở */
 export function currentOrNext(t: number): Session {
   for (let d = dayOf(t); ; d++) { const s = session(d); if (s && s.close > t) return s; }

@@ -1,13 +1,16 @@
 /**
  * Cổng của giai đoạn 2: cắt bỏ nến tương lai thì kết quả không đổi, thử trên 250 ngày giao dịch.
  *
- * Mỗi ngày chọn một thời điểm bất kỳ rồi chạy cả ba agent hai lần:
+ * Mỗi ngày chọn một thời điểm bất kỳ rồi chạy cả năm agent hai lần (không có AI, vì AI không viết hai lần giống nhau):
  *  - máy chủ SỐNG ở đúng lúc đó: kho mới ghi tới hết hôm trước, phần hôm nay do nguồn giá gửi, có cả cây nến đang chạy dở;
  *  - CHẠY LẠI về sau: kho đã có mọi nến, kể cả những nến ra sau lúc đó.
  * Hai lần phải giống nhau từng chữ. Lệch một chút cũng tức là có số liệu tương lai lọt vào, và mọi kết quả kiểm định về sau đều không đáng tin.
  */
 import { DataAgent } from '../apps/api/src/agents/data.agent';
 import { orchestrate } from '../apps/api/src/agents/orchestrator';
+import { ReportAgent } from '../apps/api/src/agents/report.agent';
+import { ResearchAgent } from '../apps/api/src/agents/research.agent';
+import { ReviewAgent } from '../apps/api/src/agents/review.agent';
 import { TechnicalAgent } from '../apps/api/src/agents/technical.agent';
 import { ValidationAgent } from '../apps/api/src/agents/validation.agent';
 import { Block, decode, STORED, toBlocks } from '../apps/api/src/data/block';
@@ -16,6 +19,7 @@ import { DataService } from '../apps/api/src/data/data.service';
 import { group } from '../apps/api/src/data/frames';
 import { PARTS } from '../apps/api/src/data/sources';
 import { CandleStore } from '../apps/api/src/data/store';
+import { noBrain } from './brain';
 import { fakeDb } from './fake-db';
 import { Candle, rng, walk } from './walk';
 const ok = (c: boolean, m: string) => { console.log(c ? 'ok -' : 'FAIL -', m); if (!c) process.exitCode = 1; };
@@ -39,7 +43,7 @@ function server(blocks: Map<string, Block[]>, feed: () => Candle[]) {
   for (const [tf, list] of blocks) for (const b of list) db.blocks.set(`${tf}:${b.start}`, rowOf(tf, b));
   const market: any = { spotCandles5m: async () => feed(), tdUsed: () => 0, quote: async () => null, candles: async () => { throw new Error('rơi về nguồn dự phòng'); } };
   const svc: DataService = quiet(new DataService(db.prisma, market, {} as any, quiet(new CandleStore(db.prisma)), {} as any));
-  return { data: new DataAgent({ closed: (u, n) => svc.closed(u, n), cross: async () => null, macro: async () => { throw new Error('không có vĩ mô'); } }), technical: new TechnicalAgent(), validation: new ValidationAgent() };
+  return { data: new DataAgent({ closed: (u, n) => svc.closed(u, n), cross: async () => null, macro: async () => { throw new Error('không có vĩ mô'); } }), technical: new TechnicalAgent(), research: new ResearchAgent({ news: async () => { throw new Error('diễn lại quá khứ mà lại đọc tin'); } }, noBrain()), validation: new ValidationAgent(), report: new ReportAgent(noBrain()), review: new ReviewAgent() };
 }
 
 (async () => {
@@ -60,8 +64,8 @@ function server(blocks: Map<string, Block[]>, feed: () => Candle[]) {
     const live = await orchestrate(server(kept, () => feed), T - 60, { deadline: Infinity, now: () => (T + 86400) * 1000, pauseMs: 1 });
     Date.now = real;
     const back = await orchestrate(later, T - 60, { deadline: Infinity, pauseMs: 1 });
-    const print = (x: typeof live) => JSON.stringify([x.ok, x.error, x.analysis, x.validation, x.steps.map((l) => [l.status, l.issues, l.agent === 'data' ? l.output : null])]);
-    if (!live.ok || !back.ok || print(live) !== print(back)) wrong.push(`${new Date(T * 1000).toISOString()} ${live.error ?? ''} ${back.error ?? ''}`);
+    const print = (x: typeof live) => JSON.stringify([x.ok, x.error, x.analysis, x.validation, x.report, x.steps.map((l) => [l.status, l.issues, l.agent === 'data' ? l.output : null])]);
+    if (!live.ok || !back.ok || !live.report === (live.validation!.verdict !== 'CHAN') || print(live) !== print(back)) wrong.push(`${new Date(T * 1000).toISOString()} ${live.error ?? ''} ${back.error ?? ''}`);
     if (back.analysis) { seen.lean.add(back.analysis.lean); seen.verdict.add(back.validation!.verdict); }
   }
   ok(!wrong.length, `${DAYS} ngày, mỗi ngày một giờ bất kỳ: chạy lúc đó và chạy lại về sau ra cùng một kết quả${wrong.length ? `. Lệch ${wrong.length}: ${wrong.slice(0, 3).join(' | ')}` : ''}`);

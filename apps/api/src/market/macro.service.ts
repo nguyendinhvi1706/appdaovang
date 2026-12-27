@@ -263,6 +263,9 @@ export class MacroService implements OnModuleInit {
   // ---------------- tổng hợp ----------------
   private snap: { at: number; ttl: number; data: MacroSnapshot } | null = null;
 
+  /** Bản gần nhất đang có trong RAM, không gọi đi đâu. null nếu chưa ai hỏi từ lúc khởi động. */
+  peek(): MacroSnapshot | null { return this.snap?.data ?? null; }
+
   async snapshot(): Promise<MacroSnapshot> {
     if (this.snap && Date.now() - this.snap.at < this.snap.ttl) return this.snap.data;
     const data = await this.buildSnapshot();

@@ -2,10 +2,14 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import AppShell from '@/components/AppShell';
+import { DayEvents, DayStatus } from '@/components/DayBoard';
+import { DayReport, OlderReports } from '@/components/DayReport';
 import LiveRecord from '@/components/LiveRecord';
 import SessionChart from '@/components/SessionChart';
+import type { Board } from '@/lib/agents';
 import { api } from '@/lib/api';
 import { dayName, DayState, headline, hm, left, num, px, rText, rTone, type Today } from '@/lib/daily';
+import { useLoad } from '@/lib/useLoad';
 
 export default function TodayPage() {
   const [d, setD] = useState<Today | null>(null);
@@ -26,27 +30,53 @@ export default function TodayPage() {
     return () => { clearTimeout(s); clearInterval(a); clearInterval(b); document.removeEventListener('visibilitychange', wake); };
   }, [load]);
 
+  // Đang viết báo cáo thì hỏi lại mỗi 5 giây, bình thường mỗi phút
+  const [writing, setWriting] = useState(false), board = useLoad<Board>('/agents/today', writing ? 5 : 60);
+  if (!!board.data?.running !== writing) setWriting(!!board.data?.running);
+  const rest = { ...board, error: '', slow: false }, more = !!board.data || !board.error; // máy chủ chậm hay mất mạng thì chỉ thẻ báo cáo nói, các thẻ kia không nhắc lại
+  const s = d?.state, stop = d?.score.stop, order = s?.phase === 'CHO_PHA' || s?.phase === 'CHAY';
+
   return (
     <AppShell>
-      <div className="max-w-xl mx-auto space-y-4">
-        {!d && (
-          <div className="py-16 text-center text-gray-400" aria-live="polite">
+      <div className="mx-auto max-w-xl xl:max-w-6xl">
+        {d ? <Head d={d} now={now} err={err} /> : (
+          <div className="py-12 text-center text-gray-400" aria-live="polite">
             {err ? <>Chưa tải được: {err}.<br /><button className="btn mt-4" onClick={load}>Tải lại</button></>
               : slow ? 'Máy chủ đang khởi động, có thể mất một phút.' : 'Đang tải...'}
           </div>
         )}
-        {d && <Screen d={d} now={now} err={err} onChange={setD} />}
+        {/* Điện thoại: một cột, thứ tự theo order-*. Máy tính: lệnh phiên Mỹ và lịch tin bên trái, báo cáo bên phải. */}
+        <div className="mt-4 flex flex-col gap-4 xl:grid xl:grid-cols-2 xl:items-start">
+          <div className="contents xl:block xl:space-y-4">
+            {d && s && <>
+              <Session d={d} className="order-1" />
+              {order && !stop && <Ticket d={d} s={s} />}
+            </>}
+            {more && <DayEvents load={rest} now={now} className="order-4" />}
+            {d && <>
+              <Capital d={d} onChange={setD} />
+              <div className="order-6"><LiveRecord score={d.score} /></div>
+              <Why d={d} />
+            </>}
+          </div>
+          <div className="contents xl:block xl:space-y-4">
+            <DayReport load={board} className="order-3" />
+            {more && <>
+              <OlderReports load={rest} className="order-7" />
+              <DayStatus load={rest} className="order-8" />
+            </>}
+          </div>
+        </div>
       </div>
     </AppShell>
   );
 }
 
-function Screen({ d, now, err, onChange }: { d: Today; now: number; err: string; onChange: (d: Today) => void }) {
-  const s = d.state, h = headline(d, now), stop = d.score.stop;
-  const order = s.phase === 'CHO_PHA' || s.phase === 'CHAY';
-  const shown = d.bars.length ? { state: s, bars: d.bars } : d.prev;
+/** Hôm nay phải làm gì với lệnh phiên Mỹ */
+function Head({ d, now, err }: { d: Today; now: number; err: string }) {
+  const h = headline(d, now);
   return (
-    <>
+    <div className="space-y-4">
       <div className="flex items-baseline justify-between gap-3 text-sm text-gray-400">
         <span>{dayName(now)}</span>
         <span className="tabular-nums">{d.price != null ? <>Vàng <b className="text-gray-200">{px(d.price)}</b></> : 'Chưa có giá'}</span>
@@ -58,20 +88,18 @@ function Screen({ d, now, err, onChange }: { d: Today; now: number; err: string;
       {d.bot && <BotLine b={d.bot} />}
       {(err || d.feedError) && <p className="text-sm text-amber-300">{d.feedError ?? 'Mất kết nối máy chủ, số liệu có thể đã cũ'}.</p>}
       {d.trouble && <p className="text-sm text-amber-300">{d.trouble}</p>}
-      {stop && <p className="rounded-xl border border-red-500/50 bg-red-500/10 px-4 py-3 text-sm">Luật này đã bị ngừng: {d.score.why}. Phần dưới chỉ để theo dõi, đừng vào lệnh.</p>}
+      {d.score.stop && <p className="rounded-xl border border-red-500/50 bg-red-500/10 px-4 py-3 text-sm">Luật này đã bị ngừng: {d.score.why}. Phần dưới chỉ để theo dõi, đừng vào lệnh.</p>}
+    </div>
+  );
+}
 
-      {shown && (
-        <section className="card !px-3">
-          {!d.bars.length && <h2 className="text-sm text-gray-400 mb-1 px-1">Phiên gần nhất, {dayName(shown.state.rangeStart).toLowerCase()}: {shown.state.phase === 'XONG' ? <b className={rTone(shown.state.r!)}>{rText(shown.state.r!)}</b> : 'không vào lệnh'}</h2>}
-          <SessionChart state={shown.state} bars={shown.bars} price={d.bars.length ? d.price : null} />
-        </section>
-      )}
-
-      {order && !stop && <Ticket d={d} s={s} />}
-      <Capital d={d} onChange={onChange} />
-      <LiveRecord score={d.score} />
-      <Why d={d} />
-    </>
+function Session({ d, className }: { d: Today; className: string }) {
+  const shown = d.bars.length ? { state: d.state, bars: d.bars } : d.prev;
+  return shown && (
+    <section className={`card !px-3 ${className}`}>
+      {!d.bars.length && <h2 className="text-sm text-gray-400 mb-1 px-1">Phiên gần nhất, {dayName(shown.state.rangeStart).toLowerCase()}: {shown.state.phase === 'XONG' ? <b className={rTone(shown.state.r!)}>{rText(shown.state.r!)}</b> : 'không vào lệnh'}</h2>}
+      <SessionChart state={shown.state} bars={shown.bars} price={d.bars.length ? d.price : null} />
+    </section>
   );
 }
 
@@ -90,7 +118,7 @@ function BotLine({ b }: { b: NonNullable<Today['bot']> }) {
 function Ticket({ d, s }: { d: Today; s: DayState }) {
   const buy = s.side > 0, open = s.phase === 'CHAY', z = d.size;
   return (
-    <section className="card !p-0 overflow-hidden">
+    <section className="card order-2 !p-0 overflow-hidden">
       <h2 className="font-semibold px-4 pt-4">{open ? 'Lệnh đang chạy' : `Đặt ${buy ? 'Buy Stop' : 'Sell Stop'} trong MT5`}</h2>
       <dl className="mt-2 divide-y divide-border">
         <Row k={open ? 'Giá vào' : 'Giá đặt'} v={px(s.entry!)} copy />
@@ -146,7 +174,7 @@ function Capital({ d, onChange }: { d: Today; onChange: (d: Today) => void }) {
   const v = cap ?? (d.prefs.capital ? String(d.prefs.capital) : '');
   const n = Number(v.replace(/[.,\s]/g, ''));
   return (
-    <section className="card">
+    <section className="card order-5">
       <h2 className="font-semibold">Vốn và rủi ro</h2>
       <div className="grid grid-cols-2 gap-3 mt-3">
         <label className="block text-sm text-gray-400">Vốn (USD)
@@ -167,7 +195,7 @@ function Capital({ d, onChange }: { d: Today; onChange: (d: Today) => void }) {
 function Why({ d }: { d: Today }) {
   const t = d.trend;
   return (
-    <section className="card text-sm text-gray-300 space-y-3">
+    <section className="card order-9 text-sm text-gray-300 space-y-3">
       <h2 className="font-semibold text-base text-gray-200">Luật đang dùng</h2>
       <p>{t && t.side ? <>Giá đóng phiên trước {px(t.last)} {t.side > 0 ? 'cao' : 'thấp'} hơn 100 phiên trước ({px(t.ref)}), nên chỉ {t.side > 0 ? 'mua' : 'bán'}. </> : null}App đo mức cao nhất và thấp nhất của giờ đầu phiên Mỹ, rồi chờ giá ra khỏi vùng đó cùng chiều xu hướng. Tối đa một lệnh mỗi ngày.</p>
       <p>Trên 14 năm dữ liệu, luật này lãi trung bình 0,05R mỗi lệnh, tức khoảng 6R mỗi năm, và có lúc sụt 21R. Lợi thế nhỏ như vậy chỉ còn khi spread thấp: từ khoảng 1$ trở lên là hết lãi. Hãy chạy tài khoản demo.</p>

@@ -8,6 +8,7 @@ import { join } from 'path';
 import { gzipSync } from 'zlib';
 import { m15File, tickFile } from '../files';
 import { Candle, walk } from '../walk';
+import { goodAnswer } from '../writer';
 import { API, NOW, WEB } from './env';
 
 const api = join(__dirname, '../../apps/api'), need = createRequire(join(api, 'package.json'));
@@ -89,8 +90,13 @@ const outside: Record<string, (u: URL, o?: RequestInit) => Response> = {
   'vietstock.vn': () => new Response(rss('Vietstock')), 'investinglive.com': () => new Response(rss('investingLive')),
   'www.actionforex.com': () => new Response(rss('ActionForex')), 'www.federalreserve.gov': () => new Response(rss('Fed')),
   'api.telegram.org': (u) => (u.pathname.endsWith('/getUpdates') ? json({ ok: true, result: [] }) : json({ ok: true, result: { username: 'bot_thu' } })),
-  'ai.gia': (u) => (u.pathname.endsWith('/models') ? json({ data: [{ id: 'openai/gpt-oss-120b' }] })
-    : json({ choices: [{ message: { content: 'Làm theo đúng lệnh app đã tính ở trang Hôm nay. Chưa đủ dữ liệu thì đứng ngoài.' } }], usage: { prompt_tokens: 2900, completion_tokens: 320 } }, { headers: { 'x-ratelimit-limit-requests': '100', 'x-ratelimit-remaining-requests': '88' } })),
+  // Agent hỏi thì viết báo cáo hợp lệ từ đúng tài liệu được đưa, người dùng hỏi thì trả lời một câu mẫu
+  'ai.gia': (u, o) => {
+    if (u.pathname.endsWith('/models')) return json({ data: [{ id: 'openai/gpt-oss-120b' }] });
+    const messages = JSON.parse(String(o?.body ?? '{}')).messages ?? [], ask = messages.find((m: any) => m.role === 'user')?.content, agent = typeof ask === 'string' && /^Danh sách tin|^KẾT LUẬN CỦA APP:/m.test(ask);
+    const content = agent ? goodAnswer(messages) : 'Làm theo đúng lệnh app đã tính ở trang Hôm nay. Chưa đủ dữ liệu thì đứng ngoài.';
+    return json({ choices: [{ message: { content } }], usage: { prompt_tokens: 2900, completion_tokens: 320, total_tokens: 3220 } }, { headers: { 'x-ratelimit-limit-requests': '100', 'x-ratelimit-remaining-requests': '88' } });
+  },
 };
 const real = globalThis.fetch;
 globalThis.fetch = (async (input: any, o?: RequestInit) => {
@@ -101,7 +107,7 @@ globalThis.fetch = (async (input: any, o?: RequestInit) => {
 
 (async () => {
   const { PrismaClient } = need('@prisma/client'), db = new PrismaClient();
-  for (const t of ['agentRun', 'storedFile', 'marketItem', 'sharedItem', 'journalEntry', 'aiSetup', 'thesisLog', 'candleBlock', 'healthEvent', 'appSetting', 'user']) await db[t].deleteMany();
+  for (const t of ['analysisReport', 'modelVersion', 'agentRun', 'storedFile', 'marketItem', 'sharedItem', 'journalEntry', 'aiSetup', 'thesisLog', 'candleBlock', 'healthEvent', 'appSetting', 'user']) await db[t].deleteMany();
   await db.$disconnect();
   // Kho nến đợi 45 giây rồi mới làm việc để nhường lúc máy chủ khởi động. Ở đây thì làm ngay.
   need('./dist/data/data.service.js').DataService.prototype.onApplicationBootstrap = function () { const run = () => this.tick().catch(console.error); this.timers = [setTimeout(run, 300), setInterval(run, 1000)]; };

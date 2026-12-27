@@ -37,8 +37,19 @@ export function fakeDb() {
     update: async ({ where, data }: any) => { write(); return { ...Object.assign(runs.find((r) => r.id === where.id), data) }; },
     deleteMany: async ({ where }: any) => { write(); for (let i = runs.length - 1; i >= 0; i--) if (runs[i].startedAt < where.startedAt.lt) runs.splice(i, 1); },
   };
-  prisma.agentStep = { create: async ({ data }: any) => { write(); const s = JSON.parse(JSON.stringify(data)); steps.push({ input: null, output: null, ...s, startedAt: new Date(data.startedAt) }); return s; } };
+  prisma.agentStep = {
+    create: async ({ data }: any) => { write(); const s = JSON.parse(JSON.stringify(data)); steps.push({ input: null, output: null, ...s, startedAt: new Date(data.startedAt) }); return s; },
+    aggregate: async ({ where }: any) => { up(); st.reads++; return { _sum: { calls: steps.filter((s) => s.startedAt >= where.startedAt.gte).reduce((a, s) => a + (s.calls ?? 0), 0) || null } }; },
+  };
+  // Báo cáo và phiên bản
+  const reports: any[] = [], versions: any[] = [], withVersion = (r: any) => (r ? { ...r, version: versions.find((v) => v.id === r.versionId) } : null);
+  prisma.modelVersion = { upsert: async ({ where: { name_version_model_hash: k }, create }: any) => { write(); let v = versions.find((x) => ['name', 'version', 'model', 'hash'].every((f) => x[f] === k[f])); if (!v) versions.push((v = { id: `v${++id}`, ...create })); return { ...v }; } };
+  prisma.analysisReport = {
+    findMany: async ({ take }: any) => { up(); st.reads++; return [...reports].sort((a, b) => +b.createdAt - +a.createdAt).slice(0, take).map(withVersion); },
+    findUnique: async ({ where }: any) => { up(); st.reads++; return withVersion(reports.find((r) => r.id === where.id)); },
+    create: async ({ data }: any) => { write(); if (reports.some((r) => r.id === data.id || r.runId === data.runId)) throw Object.assign(new Error('trùng báo cáo'), { code: 'P2002' }); reports.push({ ...data, body: JSON.parse(JSON.stringify(data.body)) }); return data; },
+  };
   /** Toàn bộ nến trong database, để so hai lần nạp với nhau */
   const dump = () => [...blocks.values()].sort((a, b) => (a.tf + a.start < b.tf + b.start ? -1 : 1)).map((r) => `${r.tf}:${r.start}:${r.n}:${r.first}:${r.last}:${r.data.toString('base64')}`).join('\n');
-  return { prisma, blocks, settings, events, runs, steps, st, dump };
+  return { prisma, blocks, settings, events, runs, steps, reports, versions, st, dump };
 }

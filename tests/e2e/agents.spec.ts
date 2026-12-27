@@ -43,11 +43,16 @@ test('bấm chạy tay, xem được nhật ký từng bước, hết ba lượt
   await expect(row).toHaveCount(before + 3);
   await row.first().click();
   const log = runs(page).getByRole('listitem').first();
-  for (const text of ['Dữ liệu', 'Phân tích', 'Kiểm tra']) await expect(log.getByText(text, { exact: false }).first()).toBeVisible();
+  for (const text of ['Dữ liệu', 'Phân tích', 'Tin tức', 'Kiểm tra số liệu', 'Báo cáo', 'Kiểm tra báo cáo']) await expect(log.getByText(text, { exact: false }).first()).toBeVisible();
   await expect(log.getByText(/^Nến tới (22:45|23:00) ngày 8\/12/)).toBeVisible();
   await expect(log.getByText('Mọi nến đều đã đóng trước lúc phân tích.')).toBeVisible();
   await expect(log.getByText(/con số trong lời văn đều khớp với số gốc/)).toBeVisible();
-  await expect(log.getByText(/Không gọi AI/)).toBeVisible();
+  await expect(log.getByText(/^AI viết \(openai\/gpt-oss-120b\), \d+ ý kèm nguồn/)).toBeVisible();
+  await expect(log.getByText(/Cả \d+ con số trong báo cáo đều có trong số liệu\./)).toBeVisible();
+  await log.getByText(/^Bài AI đã nộp \(1\)$/).click();
+  await expect(log.getByText('Lần 1 đạt.')).toBeVisible();
+  await expect(log.getByText(/Gọi AI 2 lần, 6\.440 token\./)).toBeVisible();
+  await expect(page.getByText(/Các agent đã gọi AI \d+ trên 15 lần hôm nay\./)).toBeVisible();
   await sane(page);
   expect(errors).toEqual([]);
 });

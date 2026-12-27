@@ -3,7 +3,7 @@ import { useState } from 'react';
 import AppShell from '@/components/AppShell';
 import { Conflicts, Findings, Ladder, LeanIcon, Verdict } from '@/components/Reading';
 import { Dot, Icon, Loaded, Panel, Skeleton, Switch } from '@/components/ui';
-import { Check, Finding, Issue, leanWord, LEVEL, Overview, Run, seconds, Step, STEP, TRIGGER, VERDICT, whyNot } from '@/lib/agents';
+import { Check, Finding, Issue, leanWord, LEVEL, Overview, Point, Run, seconds, Step, STEP, TRIGGER, VERDICT, whyNot } from '@/lib/agents';
 import { api } from '@/lib/api';
 import { dayName, hm, num } from '@/lib/daily';
 import { fullDate, stamp } from '@/lib/market';
@@ -30,7 +30,7 @@ export default function AgentsPage() {
         <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <h1 className="text-2xl font-bold tracking-tight">Agent</h1>
           {o && <span className="text-sm text-gray-400">{o.running ? 'Đang chạy' : o.off ? 'Đang tắt' : o.next ? `Lượt kế tiếp ${hm(o.next)} ${dayName(o.next).toLowerCase()}` : ''}</span>}
-          <p className="w-full text-sm leading-relaxed text-gray-400">Ba agent bằng code đọc giá và vĩ mô vào 13:30 và 21:00 mỗi ngày giao dịch. Chúng không gọi AI, không đặt lệnh và không nối tới bot.</p>
+          <p className="w-full text-sm leading-relaxed text-gray-400">Năm agent đọc giá, vĩ mô và tin tức vào 13:30 và 21:00 mỗi ngày giao dịch, rồi viết báo cáo cho trang Hôm nay. Chúng không đặt lệnh và không nối tới bot.</p>
         </header>
         <div className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="min-w-0 space-y-4">
@@ -56,10 +56,10 @@ export default function AgentsPage() {
 }
 const Blank = () => <div className="space-y-4"><Skeleton className="h-4 w-1/2" /><Skeleton className="h-8 w-4/5" /><Skeleton className="h-16" /><Skeleton className="h-4 w-2/3" /></div>;
 
-/** Ba agent: việc của từng cái, lần chạy gần nhất ra sao, nút chạy tay và công tắc */
+/** Năm agent: việc của từng cái, lần chạy gần nhất ra sao, nút chạy tay và công tắc */
 function Control({ load, busy, msg, send }: { load: Load<Overview>; busy: boolean; msg: string; send: (path: string, body?: object) => void }) {
   return (
-    <Panel title="Ba agent" icon="steps">
+    <Panel title="Năm agent" icon="steps">
       <Loaded load={load}>
         {(o) => {
           const no = whyNot(o, hm), left = o.manual.limit - o.manual.used, at = o.running ? o.agents.findIndex((a) => a.id === o.running!.agent) : -1;
@@ -81,7 +81,7 @@ function Control({ load, busy, msg, send }: { load: Load<Overview>; busy: boolea
                 })}
               </ol>
               <button onClick={() => send('/agents/run')} disabled={busy || !!o.running || !!no} className="btn mt-3 flex min-h-[2.75rem] w-full items-center justify-center gap-2"><Icon name="play" className="h-4 w-4" />{o.running ? 'Đang chạy' : 'Chạy ngay'}</button>
-              <p className="mt-2 text-xs leading-relaxed text-gray-500">{no ?? `Còn ${left} lượt bấm tay hôm nay. Lượt theo lịch không tính vào đây.`}</p>
+              <p className="mt-2 text-xs leading-relaxed text-gray-500">{no ?? `Còn ${left} lượt bấm tay hôm nay. Lượt theo lịch không tính vào đây.`} {o.ai.closed ? `Lúc này không gọi AI được: ${o.ai.closed}. Báo cáo do code viết.` : `Các agent đã gọi AI ${o.ai.used} trên ${o.ai.limit} lần hôm nay.`}</p>
               <div className="mt-3 border-t border-border pt-2"><Switch on={!o.off} busy={busy} onChange={(on) => send('/agents/switch', { on })} label="Cho agent chạy" hint={o.off ? 'Đang tắt. Kết quả cũ vẫn còn để xem.' : 'Tắt thì không chạy theo lịch và không bấm tay được. Các trang khác không đổi.'} /></div>
               {msg && <p role="alert" className={`mt-2 text-sm text-red-400 ${o.latest ? 'hidden lg:block' : ''}`}>{msg}</p>}
             </>
@@ -134,7 +134,7 @@ function RunLog({ id }: { id: string }) {
               {steps.map((s) => (
                 <li key={s.n} className="relative">
                   <span className="absolute -left-[1.3125rem] top-0 flex h-5 items-center"><span className="flex rounded-full ring-4 ring-panel"><Dot tone={STEP[s.status].tone} /></span></span>
-                  <p className="font-medium text-gray-100">{NAMES[s.agent] ?? s.agent}<span className="ml-2 font-normal text-gray-400">{STEP[s.status].text}{s.status !== 'BO_QUA' && `, ${seconds(s.ms)}`}{s.attempts > 1 && `, thử ${s.attempts} lần`}</span></p>
+                  <p className="font-medium text-gray-100">{nameOf(s)}<span className="ml-2 font-normal text-gray-400">{STEP[s.status].text}{s.status !== 'BO_QUA' && `, ${seconds(s.ms)}`}{s.attempts > 1 && `, thử ${s.attempts} lần`}</span></p>
                   <Told s={s} />
                   <Issues list={s.agent === 'validation' ? [] : s.issues} />
                   {s.error && <p className="mt-1.5 break-words text-red-300">{s.error}</p>}
@@ -148,7 +148,8 @@ function RunLog({ id }: { id: string }) {
     </div>
   );
 }
-const NAMES: Record<string, string> = { data: 'Dữ liệu', technical: 'Phân tích', validation: 'Kiểm tra' };
+const NAMES: Record<string, string> = { data: 'Dữ liệu', technical: 'Phân tích', research: 'Tin tức', validation: 'Kiểm tra số liệu', report: 'Báo cáo' };
+const nameOf = (s: Step) => (s.input?.stage === 'bao-cao' ? 'Kiểm tra báo cáo' : NAMES[s.agent] ?? s.agent);
 
 /** Mỗi agent nhận gì và trả gì, viết thành câu */
 function Told({ s }: { s: Step }) {
@@ -162,9 +163,27 @@ function Told({ s }: { s: Step }) {
     </ul>
   );
   if (s.agent === 'technical') return <ul className={cls}><li>{o.text}, mức chắc chắn {LEVEL[o.level as Run['level'] & string].toLowerCase()}</li><li>{o.why}</li><li>{o.conflicts.length ? `${o.conflicts.length} chỗ ngược nhau` : 'Không có chỗ ngược nhau'}</li></ul>;
+  if (s.agent === 'research') {
+    const news = (o.points as Point[]).filter((p) => p.kind === 'TIN'), macro = o.points.length - news.length;
+    return (
+      <div className={cls}>
+        <p>{s.input.news.length ? `Đọc ${s.input.news.length} tin đáng chú ý nhất. ${o.by === 'AI' ? (o.quiet ? 'AI thấy không có gì đáng kể với vàng.' : `AI rút ra ${news.length} ý.`) : 'Giữ nguyên tiêu đề gốc.'}` : 'Không có tin nào để đọc.'} {macro > 0 && `${macro} ý vĩ mô.`}</p>
+        <More label="Tin đã đọc" n={s.input.news.length}>{(s.input.news as { source: string; title: string; link: string }[]).map((x, i) => <li key={i}><a href={x.link} target="_blank" rel="noopener noreferrer nofollow" className="underline decoration-border underline-offset-4 hover:text-accent">{x.title}</a>, {x.source}</li>)}</More>
+        <More label="Ý bị bỏ" n={o.dropped.length}>{(o.dropped as { text: string; why: string }[]).map((x, i) => <li key={i}>{x.text} <span className="text-amber-300">Bỏ vì {x.why}.</span></li>)}</More>
+      </div>
+    );
+  }
+  if (s.agent === 'report') return (
+    <div className={cls}>
+      <p>{o.by === 'AI' ? `AI viết (${o.model})` : 'Code viết'}, {o.points.length} ý kèm nguồn, {o.wrong.length} điều làm nhận định sai.</p>
+      <More label="Bài AI đã nộp" n={o.drafts.length}>{(o.drafts as { text: string; faults: string[] }[]).map((x, i) => <li key={i}><span className={x.faults.length ? 'text-amber-300' : 'text-emerald-400'}>{x.faults.length ? `Lần ${i + 1} chưa đạt: ${x.faults.join('; ')}.` : `Lần ${i + 1} đạt.`}</span><span className="mt-1 block whitespace-pre-wrap break-words">{x.text}</span></li>)}</More>
+    </div>
+  );
   return (
     <ul className="mt-1.5 space-y-1.5">
       {(o.checks as Check[]).map((c) => <li key={c.id} className="flex gap-2 leading-relaxed"><span className="flex h-5 items-center"><Dot tone={VERDICT[c.result].tone} /></span><span className={c.result === 'DAT' ? 'text-gray-400' : c.result === 'CHAN' ? 'text-red-300' : 'text-amber-300'}>{c.text}</span></li>)}
     </ul>
   );
 }
+/** Phần chi tiết của một bước, bấm mới mở */
+const More = ({ label, n, children }: { label: string; n: number; children: React.ReactNode }) => (n ? <details className="group"><summary className="flex min-h-[2rem] cursor-pointer list-none items-center gap-1.5 text-gray-300 hover:text-gray-100 [&::-webkit-details-marker]:hidden"><Icon name="chevron" className="h-3.5 w-3.5 transition-transform group-open:rotate-90" />{label} ({n})</summary><ul className="space-y-2 pb-1 pl-5">{children}</ul></details> : null);

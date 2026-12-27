@@ -87,11 +87,17 @@ Muốn bỏ kho nến thì tắt công tắc “Dùng kho nến” ở trang Th�
 
 ## Agent phân tích
 
-Không phải làm gì thêm. Khoảng 90 giây sau khi cập nhật, nếu chưa có lượt nào thì máy chủ tự chạy một lượt, sau đó chạy lúc 13:30 và 21:00 mỗi ngày giao dịch. Agent dùng chung số liệu đã có nên mỗi lượt chỉ tốn một, hai lượt gọi Twelve Data và chừng 6 KB database.
+Không phải làm gì thêm. Khoảng 90 giây sau khi cập nhật, nếu chưa có báo cáo nào thì máy chủ tự chạy một lượt, sau đó chạy lúc 13:30 và 21:00 mỗi ngày giao dịch. Mỗi lượt tốn một, hai lượt gọi Twelve Data, 2 đến 3 lần gọi AI và chừng 15 KB database. Nhật ký từng bước tự xoá sau 180 ngày, báo cáo thì giữ lại.
 
-Xem ở trang **Agent**, hoặc mục `agent` của `/api/health`: `trangThai` là `XONG` hay `LOI`, `ketQua` là `DAT`, `CANH_BAO` hay `CHAN`, `giay` là thời gian chạy. Đo trên máy bị ép còn 0,1 CPU: lượt đầu 3,2 giây, các lượt sau 1 giây.
+Báo cáo đọc ở trang **Hôm nay**, nhật ký từng bước ở trang **Agent**. Có thể xem nhanh ở mục `agent` của `/api/health`:
 
-Muốn dừng thì tắt công tắc “Cho agent chạy” ở trang Agent. Muốn xoá hẳn thì quay lại bản code cũ rồi chạy ba dòng SQL ghi ở đầu file `apps/api/prisma/migrations/20261227040000_agent_runs/migration.sql`.
+- `cuoi`: lượt chạy gần nhất. `trangThai` là `XONG` hay `LOI`, `ketQua` là `DAT`, `CANH_BAO` hay `CHAN`, `giay` là thời gian chạy.
+- `baoCao`: báo cáo gần nhất. `viet` là `AI` hay `CODE`, `vi` là lý do code phải viết thay.
+- `aiHomNay`: số lần các agent đã gọi AI hôm nay, tối đa 15.
+
+Đo trên máy bị ép còn 0,1 CPU, AI trả lời sau 1,5 giây: lượt đầu 7,6 giây, các lượt sau khoảng 4 giây.
+
+Muốn dừng thì tắt công tắc “Cho agent chạy” ở trang Agent. Muốn xoá hẳn thì quay lại bản code cũ rồi chạy các dòng SQL ghi ở đầu hai file sau, theo đúng thứ tự: `apps/api/prisma/migrations/20261227070000_reports/migration.sql` rồi `apps/api/prisma/migrations/20261227040000_agent_runs/migration.sql`.
 
 ## Giữ máy chủ luôn thức
 

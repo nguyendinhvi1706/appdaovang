@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
 import { AnalysisInput, NEED } from '../analysis/analyze';
-import { DAY, lastClosed, session } from '../data/calendar';
+import { DAY, sessionsBack } from '../data/calendar';
 import { endOf, Frames, group, READ } from '../data/frames';
 import { inspect } from '../data/quality';
 import type { MacroSnapshot } from '../market/macro.service';
@@ -89,13 +89,6 @@ export function fingerprint(frames: Frames): string {
   const h = createHash('sha256');
   for (const tf of READ) h.update(new Float64Array(frames[tf].flatMap((c) => [c.time, c.open, c.high, c.low, c.close])));
   return h.digest('hex').slice(0, 12);
-}
-
-/** Giờ mở của phiên thứ n tính lùi từ `at` */
-function sessionsBack(at: number, n: number): number {
-  let s = lastClosed(at);
-  for (let d = s.day - 1, k = 1; k < n; d--) { const x = session(d); if (x) { s = x; k++; } }
-  return s.open;
 }
 
 /** Gộp nến 15 phút lại rồi so với nến lớn đang có. Bỏ nến đầu của mỗi khung vì nến 15 phút có thể chỉ phủ một phần. */

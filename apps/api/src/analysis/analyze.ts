@@ -4,6 +4,7 @@ import { trendOf as ruleTrend } from '../daily/us-open';
 import { currentOrNext, dayText, isOpen } from '../data/calendar';
 import { closedBy, Frames, READ } from '../data/frames';
 import { atr, atrLast, emaLast, macd, rsiLast } from '../data/indicators';
+import { eventName } from '../market/event-names';
 import type { MacroSnapshot } from '../market/macro.service';
 import type { Candle } from '../market/market.service';
 import { computeVolatility } from '../market/volatility';
@@ -195,8 +196,8 @@ function flipOf(h4: Candle[], structure: Lean, lean: Lean, price: number, keep: 
 }
 
 function notesOf(macro: MacroSnapshot | null, at: number, lean: Lean, rule: Lean, volRatio?: number): string[] {
-  const out: string[] = [], soon = (macro?.upcoming ?? []).map((e) => ({ ...e, t: Date.parse(e.time) / 1000 })).filter((e) => e.t >= at && e.t < at + 86400).slice(0, 3);
-  if (soon.length) out.push(`Trong 24 giờ tới có tin lớn: ${soon.map((e) => `${e.title} lúc ${vn(e.t)}`).join('; ')}. Tin ra thì nhận định này có thể hết đúng.`);
+  const out: string[] = [], soon = (macro?.upcoming ?? []).map((e) => ({ ...e, t: Date.parse(e.time) / 1000 })).filter((e) => e.t >= at && e.t < at + 86400).map((e) => `${eventName(e.title, false)} lúc ${vn(e.t)}`).filter((x, i, l) => l.indexOf(x) === i).slice(0, 3);
+  if (soon.length) out.push(`Trong 24 giờ tới có tin lớn: ${soon.join('; ')}. Tin ra thì nhận định này có thể hết đúng.`);
   if (volRatio != null && volRatio >= 1.8) out.push(`Biên độ mỗi giờ đang gấp ${volRatio.toFixed(1)} lần bình thường, nên khoảng cắt lỗ quen dùng sẽ dễ bị chạm hơn.`);
   if (lean && rule === -lean) out.push(`Luật phiên Mỹ ${isOpen(at) ? 'hôm nay' : 'phiên tới'} chỉ cho ${rule > 0 ? 'mua' : 'bán'}. Nhận định này không làm đổi luật đó.`);
   return out;

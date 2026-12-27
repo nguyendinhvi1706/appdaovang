@@ -14,6 +14,7 @@ import { AiKind, AiMeter } from './usage';
 
 const PREFERRED = [
   'openai/gpt-oss-120b',
+  'qwen/qwen3.8-27b',
   'qwen/qwen3.6-27b',
   'moonshotai/kimi-k2-instruct',
   'openai/gpt-oss-20b',
@@ -24,10 +25,20 @@ const PREFERRED = [
 export type LlmMessage = { role: 'system' | 'user' | 'assistant'; content: string };
 
 export class LlmError extends Error {
-  constructor(message: string, public readonly status?: number) {
+  /** retryAfter: số giây nhà cung cấp bảo phải đợi, chỉ có khi bị giới hạn lượt */
+  constructor(message: string, public readonly status?: number, public readonly retryAfter?: number) {
     super(message);
   }
 }
+export type LlmOptions = {
+  temperature?: number; maxTokens?: number;
+  /** Hạn giờ của mỗi lần gọi, mili giây */
+  timeoutMs?: number;
+  /** Để nơi gọi ngắt giữa chừng được */
+  signal?: AbortSignal;
+  /** Bảo model suy luận ngắn thôi. Suy luận dài thì ăn hết token trước khi viết ra chữ nào. */
+  brief?: boolean;
+};
 
 const logger = new Logger('LLM');
 /** Đếm mọi lần gọi AI của app */
@@ -75,15 +86,17 @@ async function pickReplacement(tried: Set<string>): Promise<string | null> {
   return pref ?? available.find((m) => !tried.has(m)) ?? null;
 }
 
-async function callOnce(kind: AiKind, model: string, messages: LlmMessage[], temperature: number, maxTokens?: number) {
+async function callOnce(kind: AiKind, model: string, messages: LlmMessage[], temperature: number, { maxTokens, timeoutMs = 90_000, signal, brief }: LlmOptions) {
   const { baseUrl, apiKey } = cfg();
   const body: Record<string, unknown> = { model, temperature, messages };
   if (maxTokens) body.max_tokens = maxTokens;
+  if (brief && /gpt-oss/.test(model)) body.reasoning_effort = 'low';
+  const limit = AbortSignal.timeout(timeoutMs);
   const res = await fetch(`${baseUrl}/chat/completions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(90_000),
+    signal: signal ? AbortSignal.any?.([limit, signal]) ?? limit : limit,
   }).catch((e) => {
     meter.add(kind, { status: 0 });
     throw new LlmError(`không kết nối được tới ${baseUrl} (${String(e?.message ?? e)})`);
@@ -92,20 +105,20 @@ async function callOnce(kind: AiKind, model: string, messages: LlmMessage[], tem
   let json: any = null;
   try { json = JSON.parse(text); } catch { /* ignore */ }
   meter.add(kind, { status: res.status, usage: json?.usage, headers: res.headers });
-  if (!res.ok) return { ok: false as const, status: res.status, text };
+  if (!res.ok) return { ok: false as const, status: res.status, text, wait: Number(res.headers.get('retry-after')) || undefined };
   const content = json?.choices?.[0]?.message?.content;
   if (typeof content !== 'string' || !content.trim()) {
-    return { ok: false as const, status: 502, text: 'AI trả về nội dung rỗng' };
+    return { ok: false as const, status: 502, text: 'AI trả về nội dung rỗng', wait: undefined };
   }
-  return { ok: true as const, content: cleanContent(content), model };
+  return { ok: true as const, content: cleanContent(content), model, tokens: Number(json?.usage?.total_tokens) || 0 };
 }
 
 /** Gọi LLM, tự đổi sang model khác nếu model hiện tại đã bị gỡ. Ném LlmError nếu thất bại hẳn. */
 export async function llmChat(
   kind: AiKind,
   messages: LlmMessage[],
-  opts: { temperature?: number; maxTokens?: number } = {},
-): Promise<{ content: string; model: string }> {
+  opts: LlmOptions = {},
+): Promise<{ content: string; model: string; tokens: number }> {
   const { model, fallbacks } = cfg();
   const temperature = opts.temperature ?? 0.3;
   const queue = [...new Set([workingModel, model, ...fallbacks].filter(Boolean) as string[])];
@@ -121,7 +134,7 @@ export async function llmChat(
     if (tried.has(next)) continue;
     tried.add(next);
 
-    const r = await callOnce(kind, next, messages, temperature, opts.maxTokens);
+    const r = await callOnce(kind, next, messages, temperature, opts);
     if (r.ok) {
       if (workingModel !== r.model) {
         if (r.model !== model) logger.warn(`AI_MODEL "${model}" không dùng được — đang tự dùng "${r.model}". Nên cập nhật AI_MODEL trên Render.`);
@@ -134,7 +147,7 @@ export async function llmChat(
       if (workingModel === next) workingModel = null;
       continue; // thử model kế tiếp / hỏi danh sách model
     }
-    if (r.status === 429) throw new LlmError('AI đang bị giới hạn lượt gọi (rate limit) — thử lại sau ít phút.', 429);
+    if (r.status === 429) throw new LlmError('AI đang bị giới hạn lượt gọi (rate limit) — thử lại sau ít phút.', 429, r.wait);
     if (r.status === 401 || r.status === 403) throw new LlmError('AI_API_KEY không hợp lệ hoặc đã hết hạn — tạo key mới tại console.groq.com và cập nhật trên Render.', r.status);
     throw new LlmError(lastErr, r.status);
   }

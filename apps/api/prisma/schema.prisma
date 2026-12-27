@@ -304,6 +304,7 @@ model AgentRun {
   startedAt DateTime    @default(now())
   endedAt   DateTime?
   steps     AgentStep[]
+  report    AnalysisReport?
 
   @@index([startedAt])
 }
@@ -314,7 +315,7 @@ model AgentStep {
   runId     String
   run       AgentRun @relation(fields: [runId], references: [id], onDelete: Cascade)
   n         Int      // thứ tự trong lượt
-  agent     String   // data | technical | validation
+  agent     String   // data | technical | research | validation | report
   version   String
   status    String   // OK | THIEU | LOI | BO_QUA
   attempts  Int
@@ -328,4 +329,47 @@ model AgentStep {
   error     String?
 
   @@unique([runId, n])
+}
+
+/// Phiên bản của thứ đã tạo ra một kết quả: lời dặn AI và model đã viết báo cáo, sau này cả các mô hình dự báo.
+/// Nhờ bảng này mà so được bản nào viết đúng hơn, và biết báo cáo cũ do bản nào sinh ra.
+model ModelVersion {
+  id        String           @id @default(cuid())
+  name      String           // bao-cao, hoặc tên mô hình
+  version   String           // tăng khi lời dặn hoặc công thức đổi
+  model     String           // model AI đã viết, "code" nếu do code viết
+  hash      String           // mã băm của lời dặn, để chắc chắn cùng số phiên bản là cùng nội dung
+  params    Json?
+  createdAt DateTime         @default(now())
+  reports   AnalysisReport[]
+
+  @@unique([name, version, model, hash])
+}
+
+/// Báo cáo của từng lượt chạy. Giữ lại lâu hơn nhật ký lượt chạy để sau này tự chấm đúng sai.
+model AnalysisReport {
+  id         String       @id @default(cuid())
+  runId      String?      @unique
+  run        AgentRun?    @relation(fields: [runId], references: [id], onDelete: SetNull)
+  versionId  String
+  version    ModelVersion @relation(fields: [versionId], references: [id])
+  by         String       // AI | CODE
+  asOf       DateTime     // số liệu tính tới lúc này
+  price      Float
+  lean       Int          // 1 nghiêng tăng, -1 nghiêng giảm, 0 không nghiêng
+  level      String       // THAP | VUA | CAO
+  text       String       // kết luận, một câu
+  verdict    String       // DAT | CANH_BAO, kết quả kiểm tra số liệu của lượt đó
+  body       Json         // toàn bộ báo cáo, xem kiểu Report trong agents/report.ts
+  calls      Int          @default(0) // số lần gọi AI của cả lượt
+  tokens     Int          @default(0)
+  createdAt  DateTime     @default(now())
+  // Điểm chấm sau 1, 3 và 5 phiên. Để trống cho tới khi có phần tự chấm.
+  ret1       Float?
+  ret3       Float?
+  ret5       Float?
+  outcome    String?
+  resolvedAt DateTime?
+
+  @@index([createdAt])
 }

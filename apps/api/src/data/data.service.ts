@@ -327,6 +327,12 @@ export class DataService implements OnApplicationBootstrap, OnModuleDestroy {
     };
   }
 
+  /** Sự cố giá còn đang mở trong một ngày qua, null nếu không có. Sổ sự cố nằm trong RAM nên hỏi thường xuyên cũng không đánh thức database. */
+  async trouble(): Promise<string | null> {
+    const open = (await this.incidents.recent()).find((e) => !e.resolvedAt && e.level !== 'INFO' && Date.now() - +e.lastAt < DAY * 1000);
+    return open?.text ?? null;
+  }
+
   /** Tóm tắt cho /api/health, chỉ đọc RAM. Không có gì riêng tư. */
   brief() {
     const l = this.loading;

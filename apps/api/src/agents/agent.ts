@@ -11,7 +11,8 @@ export type Issue = { level: 'INFO' | 'CANH_BAO' | 'CHAN'; code: string; text: s
 export type Usage = { calls: number; tokens: number };
 export type AgentResult<Out> = { status: Status; data: Out | null; issues: Issue[]; usage?: Usage };
 export type Limits = { timeoutMs: number; maxCalls: number; maxTokens: number; retries: number };
-export type RunContext = { signal: AbortSignal; now: () => number };
+/** attempt: lần thử thứ mấy, tính từ 1. until: phải trả kết quả trước lúc này (mili giây). */
+export type RunContext = { signal: AbortSignal; now: () => number; attempt: number; until: number };
 
 export interface Agent<In, Out> {
   id: AgentId; version: string; name: string;
@@ -42,7 +43,7 @@ export async function runStep<In, Out>(agent: Agent<In, Out>, input: In, { deadl
     let timer: NodeJS.Timeout | undefined;
     const late = () => new Error(`Chạy quá ${Math.round(limit / 1000)} giây`);
     try {
-      result = await Promise.race([agent.run(input, { signal: stop.signal, now }), new Promise<never>((_, no) => { timer = setTimeout(() => no(late()), limit); })]);
+      result = await Promise.race([agent.run(input, { signal: stop.signal, now, attempt: attempts, until: from + limit }), new Promise<never>((_, no) => { timer = setTimeout(() => no(late()), limit); })]);
       used.calls += result.usage?.calls ?? 0; used.tokens += result.usage?.tokens ?? 0;
       if (now() - from > limit) throw late(); // phép tính chạy liền một mạch thì đồng hồ không chen vào ngắt được, nên phải đo lại
       error = result.status === 'LOI' ? result.issues.find((i) => i.level === 'CHAN')?.text ?? 'Không ra kết quả' : null;

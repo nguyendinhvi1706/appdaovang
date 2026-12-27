@@ -1,7 +1,7 @@
 'use client';
 import { ReactNode, useState } from 'react';
 import { Icon, Panel } from '@/components/ui';
-import { Analysis, Finding, Lean, leanTone, leanWord, Level, LEVEL, Overview, Reason } from '@/lib/agents';
+import { Analysis, Finding, Lean, leanTone, leanWord, Level, LEVEL, Measured, Overview, Reason } from '@/lib/agents';
 import { num, px } from '@/lib/daily';
 import { signed, stamp } from '@/lib/market';
 
@@ -9,12 +9,12 @@ export const LeanIcon = ({ lean, className = 'h-4 w-4' }: { lean: Lean | null; c
   <span className={`shrink-0 ${leanTone(lean)}`}><Icon name={lean === 1 ? 'up' : lean === -1 ? 'down' : 'flat'} className={className} /><span className="sr-only">{leanWord(lean)}</span></span>
 );
 
-/** Ba vạch cho ba mức chắc chắn */
-export function Sure({ level }: { level: Level }) {
+/** Ba vạch cho ba mức chắc chắn. tight: màn hình hẹp thì chỉ còn ba vạch. */
+export function Sure({ level, tight }: { level: Level; tight?: boolean }) {
   const n = level === 'CAO' ? 3 : level === 'VUA' ? 2 : 1;
   return (
     <span className="inline-flex items-center gap-2 whitespace-nowrap text-sm">
-      <span className="flex gap-0.5" aria-hidden="true">{[1, 2, 3].map((i) => <span key={i} className={`h-2.5 w-1.5 rounded-[1px] ${i <= n ? 'bg-accent' : 'bg-border'}`} />)}</span>{LEVEL[level]}
+      <span className="flex gap-0.5" aria-hidden="true">{[1, 2, 3].map((i) => <span key={i} className={`h-2.5 w-1.5 rounded-[1px] ${i <= n ? 'bg-accent' : 'bg-border'}`} />)}</span><span className={tight ? 'sr-only sm:not-sr-only' : ''}>{LEVEL[level]}</span>
     </span>
   );
 }
@@ -113,9 +113,20 @@ export function Ladder({ a }: { a: Analysis }) {
   );
 }
 
+/** Nhắc rằng phần đọc thị trường không phải lệnh, mở ra thì thấy nó đã đúng được bao nhiêu */
+export function NotSignal({ measured }: { measured: Measured }) {
+  const [more, setMore] = useState(false);
+  return (
+    <div className="text-sm">
+      <button aria-expanded={more} onClick={() => setMore(!more)} className="flex min-h-[2.5rem] items-center gap-2 text-left text-gray-300 hover:text-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"><Icon name="chevron" className={`h-4 w-4 shrink-0 transition-transform ${more ? 'rotate-90' : ''}`} />Đây không phải tín hiệu vào lệnh</button>
+      {more && <p className="pb-1 pl-6 leading-relaxed text-gray-400">Cách đọc này đã được chấm ở {num(measured.moments)} thời điểm từ {measured.from} đến {measured.to}, chỉ dùng giá, chưa tính vĩ mô và tin tức. Năm phiên sau, giá đi đúng phía app đã nói ở {measured.right}% số lần, còn lúc nào cũng đoán tăng thì đúng {measured.always}%. Nó cho biết thị trường đang thế nào, không cho biết giá sắp đi đâu. Lệnh trong ngày vẫn theo luật phiên Mỹ.</p>}
+    </div>
+  );
+}
+
 /** Kết luận của lượt gần nhất */
 export function Verdict({ d, measured, onPick, action }: { d: NonNullable<Overview['latest']>; measured: Overview['measured']; onPick: (id: Finding['id']) => void; action?: ReactNode }) {
-  const { analysis: a, validation: v } = d, [more, setMore] = useState(false), held = v.held, bad = v.checks.filter((c) => c.result === 'CHAN');
+  const { analysis: a, validation: v } = d, held = v.held, bad = v.checks.filter((c) => c.result === 'CHAN');
   if (v.verdict === 'CHAN') return (
     <section className="card" aria-label="Kết luận">
       <div className="flex items-start justify-between gap-3"><h2 className="text-xl font-bold tracking-tight">Kết quả lượt này bị chặn</h2>{action}</div>
@@ -136,10 +147,7 @@ export function Verdict({ d, measured, onPick, action }: { d: NonNullable<Overvi
         </dd></div>
       </dl>
       {a.notes.map((n) => <p key={n} className="mt-3 text-sm leading-relaxed text-amber-300">{n}</p>)}
-      <div className="mt-4 border-t border-border pt-3 text-sm">
-        <button aria-expanded={more} onClick={() => setMore(!more)} className="flex min-h-[2.5rem] items-center gap-2 text-left text-gray-300 hover:text-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"><Icon name="chevron" className={`h-4 w-4 shrink-0 transition-transform ${more ? 'rotate-90' : ''}`} />Đây không phải tín hiệu vào lệnh</button>
-        {more && <p className="pb-1 pl-6 leading-relaxed text-gray-400">Cách đọc này đã được chấm ở {num(measured.moments)} thời điểm từ {measured.from} đến {measured.to}, chỉ dùng giá, chưa tính vĩ mô. Năm phiên sau, giá đi đúng phía app đã nói ở {measured.right}% số lần, còn lúc nào cũng đoán tăng thì đúng {measured.always}%. Nó cho biết thị trường đang thế nào, không cho biết giá sắp đi đâu. Lệnh trong ngày vẫn theo luật phiên Mỹ ở trang Hôm nay.</p>}
-      </div>
+      <div className="mt-4 border-t border-border pt-3"><NotSignal measured={measured} /></div>
     </section>
   );
 }

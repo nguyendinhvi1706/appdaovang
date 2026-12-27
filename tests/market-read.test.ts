@@ -66,8 +66,9 @@ ok([...many.map((x) => x.a), mixed].every((a) => a.conflicts.every((c) => c.heav
 ok(Object.values(PAST).every((t) => t && !checkSide(t, 0).length && /^(Từ 2013|Lúc giá)/.test(t)), 'câu thống kê đi kèm mâu thuẫn không khuyên vào lệnh');
 
 // ---------- Tin sắp ra ----------
-const news = (h: number) => read(macro(0, 0, 0, { upcoming: [{ title: 'CPI y/y', country: 'USD', time: new Date((NOW + h * 3600) * 1000).toISOString(), impact: 'High', forecast: '', previous: '' }] })).notes.some((n) => /CPI y\/y lúc \d\d:\d\d ngày/.test(n));
+const event = (title: string, h: number) => ({ title, country: 'USD', time: new Date((NOW + h * 3600) * 1000).toISOString(), impact: 'High', forecast: '', previous: '' }), notes = (...l: any[]) => read(macro(0, 0, 0, { upcoming: l })).notes, news = (h: number) => notes(event('CPI y/y', h)).some((n) => /Lạm phát CPI lúc \d\d:\d\d ngày/.test(n));
 ok(news(5) && !news(30) && !news(-1), 'tin lớn trong 24 giờ tới thì nhắc, xa hơn hoặc đã ra thì thôi');
+ok((notes(event('CPI m/m', 5), event('CPI y/y', 5), event('Core CPI m/m', 5))[0].match(/lúc/g) ?? []).length === 2, 'cùng một tin có nhiều dòng trong lịch thì chỉ nhắc một lần');
 
 // ---------- Mức đổi chiều: giá đóng qua đó thì cấu trúc phải đổi thật ----------
 let tried = 0, wrong = 0, m15: Candle[] = [], all = {} as Frames;

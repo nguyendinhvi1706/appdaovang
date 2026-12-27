@@ -1,4 +1,4 @@
-import { AiMeter, vnDate } from '../apps/api/src/ai/usage';
+import { AiMeter, durationMs, vnDate } from '../apps/api/src/ai/usage';
 import { llmChat, meter } from '../apps/api/src/ai/llm';
 const ok = (c: boolean, m: string) => { console.log(c ? 'ok -' : 'FAIL -', m); if (!c) process.exitCode = 1; };
 const heads = (limit: any, left: any) => ({ get: (k: string) => (k.endsWith('limit-requests') ? limit : k.endsWith('remaining-requests') ? left : null) });
@@ -18,6 +18,7 @@ ok(m.quota?.left === 97 && m.quota.limit === 100, 'giữ số lượt còn lại
 m.add('chat', { status: 200, headers: heads('lạ', '') }, T);
 ok(m.quota?.left === 97, 'số báo hỏng thì bỏ qua');
 ok(m.today(T + 60_000).calls === 0, 'sang ngày mới thì đếm lại từ đầu');
+ok([['7.66s', 7660], ['2m59.5s', 179_500], ['1h2m3s', 3_723_000], ['120ms', 120], ['1m', 60_000], ['', null], ['sai', null]].every(([x, y]) => durationMs(x as string) === y), 'đọc đúng thời gian nhà cung cấp bảo phải đợi');
 
 const n = new AiMeter();
 n.add('chat', { status: 200, usage: { prompt_tokens: 10, completion_tokens: 1 } }, T);
