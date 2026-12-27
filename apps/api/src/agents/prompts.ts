@@ -84,7 +84,7 @@ export function parseParts(text: string): Record<PartId, string> | null {
   const s = text.normalize('NFC'), names = Object.values(LABEL).join('|'), out: Partial<Record<PartId, string>> = {};
   for (const m of s.matchAll(new RegExp(`^[\\s#*\\-•]*(${names})\\s*\\**\\s*[:：]\\**([\\s\\S]*?)(?=^[\\s#*\\-•]*(?:${names})\\s*\\**\\s*[:：]|(?![\\s\\S]))`, 'gim'))) {
     const id = PARTS.find(([k]) => new RegExp(`^${LABEL[k]}$`, 'iu').test(m[1]))![0];
-    out[id] ??= tidy(m[2].replace(/\s*\n\s*/g, ' '));
+    out[id] ??= tidy(m[2].replace(/\s*\n\s*/g, ' ')).replace(/(?<!\p{L})MA(?!\p{L}|\s?\d)/gu, 'đường trung bình'); // AI quen miệng viết tắt, đỡ phải bắt viết lại
   }
   return PARTS.every(([id]) => out[id]) ? (out as Record<PartId, string>) : null;
 }
