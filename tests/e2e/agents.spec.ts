@@ -77,6 +77,11 @@ test('máy chủ lỗi: chưa có gì thì cho tải lại, có rồi thì giữ
   await expect(box.getByText('Chưa tải được: Máy chủ đang bận')).toBeVisible();
   await sane(page);
   await page.unroute('**/api/agents');
+  // Mất mạng: trình duyệt báo bằng tiếng Anh, app phải nói lại cho dễ hiểu
+  await page.route('**/api/agents', (r) => r.abort());
+  await box.getByRole('button', { name: 'Tải lại' }).click();
+  await expect(box.getByText('Chưa tải được: Không nối được máy chủ, kiểm tra mạng rồi thử lại')).toBeVisible();
+  await page.unroute('**/api/agents');
   await box.getByRole('button', { name: 'Tải lại' }).click();
   await expect(page.getByRole('heading', { name: /^Số liệu / })).toBeVisible();
   await settle(page);

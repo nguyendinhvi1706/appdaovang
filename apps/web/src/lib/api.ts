@@ -16,7 +16,8 @@ async function request(path: string, options: RequestInit = {}): Promise<Respons
   if (token) headers.Authorization = `Bearer ${token}`;
   if (options.body && !(options.body instanceof FormData)) headers['Content-Type'] = 'application/json';
 
-  const res = await fetch(`${API}/api${path}`, { ...options, headers });
+  // Mất mạng hoặc máy chủ đang khởi động lại: trình duyệt chỉ báo "Failed to fetch", nên nói lại bằng tiếng Việt
+  const res = await fetch(`${API}/api${path}`, { ...options, headers }).catch(() => { throw Object.assign(new Error('Không nối được máy chủ, kiểm tra mạng rồi thử lại'), { lost: true }); });
   // Chỉ coi là hết phiên khi đang có phiên. Nhập sai mật khẩu cũng trả về 401 nhưng phải hiện lỗi, không tải lại trang.
   if (res.status === 401 && token && !path.startsWith('/auth/login')) {
     forget();

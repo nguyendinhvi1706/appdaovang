@@ -115,7 +115,7 @@ export default function ChatTab() {
       const r = await api<ChatRes>('/ai/chat', { method: 'POST', body: JSON.stringify({ messages: send }) });
       a = { role: 'assistant', content: r.reply, at: Date.now(), verified: r.verified, issues: r.issues, next: r.next, facts: r.facts, thesis: r.thesis };
     } catch (e: any) {
-      a = { role: 'assistant', content: e?.message === 'Failed to fetch' || e?.message === 'Load failed' ? 'Không kết nối được máy chủ. Kiểm tra mạng rồi hỏi lại.' : String(e?.message ?? e), at: Date.now(), error: true };
+      a = { role: 'assistant', content: e?.lost ? 'Không nối được máy chủ. Kiểm tra mạng rồi hỏi lại.' : String(e?.message ?? e), at: Date.now(), error: true };
     }
     if (run.current !== id) return; // đã bấm "Cuộc trò chuyện mới" trong lúc chờ
     const done = [...next, a];
