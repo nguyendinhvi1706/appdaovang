@@ -194,6 +194,8 @@ export function junkIn(text: string): string | null {
   if (/https?:|www\.|(?<!\p{L})[\w-]+\.(?:com|net|org|vn|io|me|xyz|ru|top|info|gov)(?!\p{L})|@\w/u.test(s)) return 'có đường dẫn hoặc địa chỉ lạ';
   if (/[<>{}[\]|`#*_~\\]|\p{Extended_Pictographic}/u.test(s)) return 'có ký hiệu lạ';
   if (letters < 12) return 'quá ngắn';
+  const english = s.match(/(?<!\p{L})(?:macro|trend|momentum|bullish|bearish|breakout|sideways?|hawkish|dovish|outlook|yields?)(?!\p{L})/u)?.[0];
+  if (english) return `còn chữ tiếng Anh "${english}"`;
   if (marked * 9 < letters || (s.match(/(?<!\p{L})(?:the|and|with|from|that|this|which|while|after|before|said|will|would|has|have)(?!\p{L})/gu) ?? []).length > 1) return 'chưa viết bằng tiếng Việt';
   return null;
 }

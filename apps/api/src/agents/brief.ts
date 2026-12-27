@@ -82,11 +82,13 @@ export function makeBrief(a: Analysis, news: string[]): Brief {
     `\nTIN ĐÃ SOÁT:\n${news.map((n) => `- ${n}`).join('\n') || '- Lượt này không có tin'}`,
   ].join('\n');
   const trend = by('trend'), momentum = by('momentum'), structure = by('structure'), bp = (k: string): Lean => sign(a.nums[k] ?? 0), pct = Number((a.nums.dxyPct ?? 0).toFixed(1));
+  // Khung nào cũng có vài số đo. Ngược nhau thì nói bên nào cũng có lý, còn không số đo nào nghiêng thì nói tăng hay giảm đều sai.
+  const frame = (name: string, find: RegExp, ...l: Lean[]): Way => ({ name, re: find, lean: agree(...l), firm: l.every((x) => !x) });
   const ways: Way[] = [
     { name: 'xu hướng lớn', re: word('xu hướng(?! (?:khung|ngắn|nhỏ|trong ngày|4|1|bốn|một))|bức tranh lớn'), lean: trend.lean, firm: true },
-    { name: 'khung ngày', re: word('khung ngày'), lean: agree(trend.lean, structure.reasons[0].lean) },
-    { name: 'khung 4 giờ', re: word('(?:khung )?(?:4|bốn) giờ|H4'), lean: agree(trend.reasons[2].lean, structure.reasons[1].lean) },
-    { name: 'khung 1 giờ', re: word('(?:khung )?(?:1|một) giờ|H1'), lean: agree(trend.reasons[3].lean, structure.reasons[2].lean) },
+    frame('khung ngày', word('khung ngày'), trend.lean, trend.reasons[0].lean, trend.reasons[1].lean, structure.reasons[0].lean),
+    frame('khung 4 giờ', word('(?:khung )?(?:4|bốn) giờ|H4'), trend.reasons[2].lean, structure.reasons[1].lean, momentum.reasons[3].lean),
+    frame('khung 1 giờ', word('(?:khung )?(?:1|một) giờ|H1'), trend.reasons[3].lean, structure.reasons[2].lean),
     { name: 'đà', re: word('động lượng|đà(?! (?:tăng|giảm|hồi|bán|mua|phục hồi))'), lean: momentum.lean, firm: true },
     { name: 'lợi suất thực', re: word('lợi suất thực'), lean: bp('real10Bp') }, { name: 'lợi suất 2 năm', re: word('lợi suất (?:kỳ hạn )?(?:2|hai) năm'), lean: bp('y2Bp') },
     { name: 'lợi suất', re: word('lợi suất(?! (?:thực|kỳ hạn|2|hai))'), lean: agree(bp('real10Bp'), bp('y2Bp')) }, { name: 'đồng đô la', re: word('đô la|USD|DXY|bạc xanh'), lean: sign(pct) },
@@ -136,16 +138,26 @@ const bare = (s: string) => {
   const force = word('(?:đà|lực|sức|áp lực|phe|bên) (?:tăng|giảm|bán|mua)', 'giu'), calm = s.replace(word(`(?:chưa|không|ngừng|hết|thôi|bớt|khỏi) (?:\\p{L}+ )?(?:${UP}|${DOWN})`, 'giu'), ' ');
   return force.test(calm) ? calm.replace(force, ' ').replace(word('mạnh lên|mạnh hơn|tăng lên|yếu đi|yếu dần|suy yếu|giảm đi|giảm dần', 'giu'), ' ') : calm;
 };
+/** Chữ nói rằng chưa bên nào thắng */
+const CALM = /(?<!\p{L})(?:chưa|không|chẳng)(?: \p{L}+){0,2}? (?:nghiêng|ngả|rõ|ngã ngũ|dứt khoát)(?!\p{L})|đi ngang|lẫn lộn|giằng co|cân bằng/iu;
 /** Câu nói ngược chiều với số liệu: lợi suất đang tăng mà viết là giảm */
 export function reversed(text: string, b: Pick<Brief, 'ways' | 'lean' | 'level' | 'macro'>): string[] {
-  const out: string[] = [];
-  for (const raw of text.split(/[.,;:!?()]|(?<!\p{L})(?:nhưng|còn|trong khi|dù|mặc dù|tuy|song|khi|trái lại|ngược lại|và|mà)(?!\p{L})/u)) {
-    const s = bare(raw), hit = b.ways.filter((w) => w.re.test(s)), up = !!s.match(UPS), down = !!s.match(DOWNS), leans = hit.map((w) => w.lean).filter(Boolean);
-    if (up !== down && leans.length && new Set(leans).size === 1 && leans[0] !== (up ? 1 : -1)) out.push(`${hit.find((w) => w.lean)!.name} đang ${leans[0] > 0 ? 'tăng' : 'giảm'}, câu lại viết ${up ? 'tăng' : 'giảm'}: "${raw.trim()}"`);
-    if (up !== down && hit.length === 1 && hit[0].firm && !hit[0].lean) out.push(`App chưa thấy ${hit[0].name} nghiêng về bên nào, câu lại viết ${up ? 'tăng' : 'giảm'}: "${raw.trim()}"`);
-    const said = s.match(/nghiêng (?:hẳn |hơi |rõ )?(?:về )?(?:phía |bên )?(tăng|giảm)/iu);
-    if (said && !hit.length && !word('động lượng|đà|cấu trúc|vĩ mô|số đo|khung|chỉ có').test(s) && b.lean !== (said[1].toLowerCase() === 'tăng' ? 1 : -1)) out.push(`Kết luận của app là ${told(b.lean)}, câu lại viết "${said[0]}"`);
-    if (b.macro && word('vĩ mô|bối cảnh').test(s)) { const good = word('có lợi|thuận(?! chiều)|hỗ trợ|ủng hộ|nâng đỡ').test(s.replace(/bất lợi|không thuận|chưa thuận/giu, '')), bad = word('bất lợi|không thuận|gây áp lực|cản trở|kìm').test(s); if (good !== bad && (good ? 1 : -1) !== b.macro) out.push(`Vĩ mô đang ${b.macro > 0 ? 'thuận' : 'không thuận'} cho vàng, câu lại viết ngược: "${raw.trim()}"`); }
+  const out: string[] = [], say = (l: number) => (l > 0 ? 'tăng' : 'giảm');
+  for (const line of text.split(/(?<=[.!?])\s+|\n/)) {
+    let small: Way | undefined; // khung nhỏ mà câu này đang nói tới
+    for (const raw of line.split(/[.,;:!?()]|(?<!\p{L})(?:nhưng|còn|trong khi|dù|mặc dù|tuy|song|khi|trái lại|ngược lại|và|mà)(?!\p{L})/u)) {
+      const s = bare(raw), up = !!s.match(UPS), down = !!s.match(DOWNS), calm = !up && !down && CALM.test(raw);
+      small = b.ways.find((w) => /^khung \d/.test(w.name) && w.re.test(s)) ?? small;
+      // "Khung 4 giờ vừa phá đỉnh, cho thấy xu hướng tăng": xu hướng ở đây là của khung 4 giờ, không phải xu hướng lớn
+      const hit = [...new Set(b.ways.filter((w) => w.re.test(s)).map((w) => (w === b.ways[0] && small && !/lớn|chính|dài hạn|bức tranh/iu.test(s) ? small : w)))], leans = hit.map((w) => w.lean).filter(Boolean), quote = `: "${raw.trim()}"`;
+      if (up !== down && leans.length && new Set(leans).size === 1 && leans[0] !== (up ? 1 : -1)) out.push(`${hit.find((w) => w.lean)!.name} đang ${say(leans[0])}, câu lại viết ${up ? 'tăng' : 'giảm'}${quote}`);
+      if (up !== down && hit.length === 1 && hit[0].firm && !hit[0].lean) out.push(`App chưa thấy ${hit[0].name} nghiêng về bên nào, câu lại viết ${up ? 'tăng' : 'giảm'}${quote}`);
+      if (calm && hit.length === 1 && hit[0].firm && hit[0].lean) out.push(`App thấy ${hit[0].name} đang ${say(hit[0].lean)}, câu lại viết là chưa rõ${quote}`);
+      if (calm && !hit.length && b.lean && word('app|số liệu|kết luận|hai bên').test(s)) out.push(`Kết luận của app là ${told(b.lean)}, câu lại viết là chưa nghiêng${quote}`);
+      const said = s.match(/nghiêng (?:hẳn |hơi |rõ )?(?:về )?(?:phía |bên )?(tăng|giảm)/iu);
+      if (said && !hit.length && !word('động lượng|đà|cấu trúc|vĩ mô|số đo|khung|chỉ có').test(s) && b.lean !== (said[1].toLowerCase() === 'tăng' ? 1 : -1)) out.push(`Kết luận của app là ${told(b.lean)}, câu lại viết "${said[0]}"`);
+      if (b.macro && word('vĩ mô|bối cảnh').test(s)) { const good = word('có lợi|thuận(?! chiều)|hỗ trợ|ủng hộ|nâng đỡ').test(s.replace(/bất lợi|không thuận|chưa thuận/giu, '')), bad = word('bất lợi|không thuận|gây áp lực|cản trở|kìm').test(s); if (good !== bad && (good ? 1 : -1) !== b.macro) out.push(`Vĩ mô đang ${b.macro > 0 ? 'thuận' : 'không thuận'} cho vàng, câu lại viết ngược${quote}`); }
+    }
   }
   const sure = text.match(/(?:mức |độ )chắc chắn(?: của \p{L}+(?: \p{L}+)?)? (?:là |ở mức |đang |còn |chỉ |vẫn )*(thấp|vừa|trung bình|cao)/iu)?.[1]?.toLowerCase();
   if (sure && sure.replace('trung bình', 'vừa') !== b.level) out.push(`Mức chắc chắn của app là ${b.level}, bài lại viết ${sure}`);

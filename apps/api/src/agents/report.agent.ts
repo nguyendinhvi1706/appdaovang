@@ -19,6 +19,7 @@ export function draftFaults(parts: Record<PartId, string> | null, brief: Brief):
   return [
     // Nhồi nhiều số hay viết câu dài thì đúng cũng khó đọc
     ...(count > CODES ? [`Bài nhét ${count} mã số. Chỉ giữ tối đa ${CODES} số người đọc cần nhớ, còn lại nói bằng lời`] : []),
+    ...(/RSI|EMA|MACD|đường trung bình/iu.test(parts['boi-canh']) ? ['BỐI CẢNH: chỉ nói lợi suất, đô la và tin tức. RSI, đường trung bình thì để ở phần GIÁ'] : []),
     ...PARTS.flatMap(([id]) => [
       ...(fill(parts[id], brief.codes).length > LONGEST[id] ? [`Phần ${NAME[id]} quá dài`] : []),
       ...parts[id].split(/(?<=[.!?])\s+/).filter((s) => s.split(/\s+/).length > WORDS).map((s) => `${NAME[id]}: câu dài quá, tách thành câu ngắn: "${s.slice(0, 50)}..."`), ...(/;/.test(parts[id]) ? [`${NAME[id]}: không nối câu bằng dấu chấm phẩy`] : []),

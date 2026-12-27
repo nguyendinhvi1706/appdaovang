@@ -31,6 +31,8 @@ export function wrongStates(text: string, a: Analysis): string[] {
       if (f && !FAIL.test(s.slice(Math.max(0, m.index! - 14), m.index)) && lean !== want) out.push(`${f[0][0].toUpperCase()}${f[0].slice(1)} ${lean ? `vừa phá ${lean > 0 ? 'đỉnh' : 'đáy'}` : 'chưa phá đỉnh hay đáy nào'}, câu lại viết phá ${m[1].toLowerCase()}`);
     }
     const side = s.match(/(?<!\p{L})(?:bên|phe) (mua|bán)(?: \p{L}+){0,2}? (?:mạnh|thắng|áp đảo|chiếm ưu thế|lấn át|kiểm soát)/iu)?.[1]?.toLowerCase(), zone = s.match(/quá (mua|bán)/iu);
+    const still = s.match(/(đô la|USD|DXY|lợi suất(?: thực)?)[^.,;]{0,24}?(?:đứng yên|đi ngang|không đổi|không thay đổi|ổn định)/iu);
+    if (still) { const usd = !/lợi suất/iu.test(still[1]), moved = usd ? Math.abs(a.nums.dxyPct ?? 0) > 0.3 : Math.max(Math.abs(a.nums.real10Bp ?? 0), /thực/iu.test(still[1]) ? 0 : Math.abs(a.nums.y2Bp ?? 0)) > 4; if (moved) out.push(`${usd ? 'Chỉ số đô la' : 'Lợi suất'} có thay đổi đáng kể, câu lại viết là đứng yên`); }
     if (side && speed !== (side === 'mua' ? 1 : -1)) out.push(`RSI ngày cho thấy ${speed > 0 ? 'bên mua mạnh hơn' : speed < 0 ? 'bên bán mạnh hơn' : 'hai bên cân bằng'}, câu lại viết bên ${side}`);
     if (zone && !FAIL.test(s.slice(Math.max(0, zone.index! - 20), zone.index)) && !(zone[1].toLowerCase() === 'mua' ? rsi >= 70 : rsi <= 30)) out.push(`RSI ngày chưa vào vùng ${zone[0].toLowerCase()}`);
   }

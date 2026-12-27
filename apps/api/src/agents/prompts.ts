@@ -4,7 +4,7 @@ import type { NewsItem } from '../market/news';
 import { tidy } from './check-text';
 
 /** Lời dặn AI. Sửa một chữ ở đây thì phải tăng PROMPT_VERSION, để báo cáo nào do lời dặn nào sinh ra còn tra lại được. */
-export const PROMPT_VERSION = '2';
+export const PROMPT_VERSION = '3';
 
 export const NEWS_PROMPT = `Bạn tóm tắt tin cho người theo dõi vàng ở Việt Nam. Bạn nhận một danh sách tin có đánh số, mỗi tin gồm nguồn, tiêu đề và vài chữ mô tả.
 
@@ -29,7 +29,7 @@ export const REPORT_PROMPT = `Bạn viết báo cáo vàng cho người tự gia
 
 Trả về đúng ba dòng, không thêm gì khác:
 TÓM TẮT: 1 đến 2 câu, dưới 40 từ. Nói ngay điều quan trọng nhất, và chỗ ngược nhau lớn nhất nếu có.
-GIÁ: 2 đến 3 câu, dưới 60 từ. Xu hướng lớn ra sao, khung 4 giờ đang đi theo hay đi ngược, đà nghiêng về đâu.
+GIÁ: 2 đến 3 câu, dưới 60 từ. Xu hướng lớn ra sao, khung 4 giờ đang đi theo hay đi ngược, đà nghiêng về đâu. RSI và đường trung bình chỉ nhắc ở phần này.
 BỐI CẢNH: 2 đến 3 câu, dưới 60 từ. Lợi suất và đô la đang đứng về phía nào, tin nào đáng nhớ nhất, giá có đi theo không.
 
 CON SỐ
@@ -48,7 +48,12 @@ CÁCH VIẾT
 - Tiếng Việt đời thường, như nói chuyện với bạn chứ không như bản tin. Mỗi câu một ý, dưới 25 từ, không dùng dấu chấm phẩy.
 - Nói ý nghĩa, đừng chép số liệu. Thay vì liệt kê từng đường EMA thì viết giá đang nằm trên hay dưới các đường trung bình của khung đó.
 - Thuật ngữ thì nói bằng lời: BOS là đi tiếp, CHoCH là đổi chiều, cột MACD dương là lực tăng đang hơn.
-- Không mở đầu bằng "Hiện tại", "Nhìn chung", "Theo dữ liệu". Không in đậm, không gạch đầu dòng, không ngoặc vuông.`;
+- Không mở đầu bằng "Hiện tại", "Nhìn chung", "Theo dữ liệu". Không in đậm, không gạch đầu dòng, không ngoặc vuông, không chen tiếng Anh như macro hay trend.
+
+VÍ DỤ VỀ GIỌNG VĂN (của một ngày khác, chỉ học cách nói, nội dung phải theo dữ liệu bên dưới):
+TÓM TẮT: Xu hướng lớn của vàng vẫn là giảm, nhưng khung 4 giờ đã quay lên. Hai bên còn giằng co nên app chưa nghiêng về phía nào.
+GIÁ: Giá {price} vẫn nằm dưới các đường trung bình của khung ngày. Khung 4 giờ thì vừa phá đỉnh {h4Break} và đổi sang tăng. Đà chưa ngả hẳn về bên nào.
+BỐI CẢNH: Lợi suất thực đi lên, bất lợi cho vàng. Đồng đô la gần như đứng yên nên không giúp được gì.`;
 
 /** Dấu của hai lời dặn. Bài kiểm tra ghim dấu này vào PROMPT_VERSION. */
 export const PROMPT_HASH = createHash('sha256').update(`${NEWS_PROMPT}\n${REPORT_PROMPT}`).digest('hex').slice(0, 12);
