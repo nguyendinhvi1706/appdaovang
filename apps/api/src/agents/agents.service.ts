@@ -102,8 +102,8 @@ export class AgentsService implements OnApplicationBootstrap, OnModuleDestroy {
     if (this.off || this.running || restUntil(now) || !this.data.settled) return; // kho nến đang nạp dở thì đợi nạp xong đã
     const slot = currentSlot(now), key = slot && attemptOf(slot, this.rows, now);
     if (key) await this.start('LICH', key).catch((e) => { if (e?.code === 'P2002') this.ready = null; else throw e; }); // máy chủ kia đã nhận mốc này: đọc lại sổ
-    // Chưa có báo cáo nào thì viết luôn một bản. Mỗi bản code chỉ thử một lần, để hỏng thì không chạy đi chạy lại.
-    else if (!this.reports.length && !this.rows.some((r) => r.version === VERSION || r.status === 'CHAY')) await this.start('DAU');
+    // Chưa có báo cáo nào, hoặc bản đang hiện do lời dặn cũ viết, thì viết luôn một bản mới. Mỗi bản code chỉ thử một lần, để hỏng thì không chạy đi chạy lại.
+    else if (this.reports[0]?.version !== PROMPT_VERSION && !this.rows.some((r) => r.version === VERSION || r.status === 'CHAY')) await this.start('DAU');
   }
   /** Render có thể tắt máy chủ bất cứ lúc nào: lượt dở dang được đánh dấu lỗi, mốc giờ đó sẽ được chạy lại */
   private async sweep() {

@@ -87,7 +87,7 @@ Muốn bỏ kho nến thì tắt công tắc “Dùng kho nến” ở trang Th�
 
 ## Agent phân tích
 
-Không phải làm gì thêm. Khoảng 90 giây sau khi cập nhật, nếu chưa có báo cáo nào thì máy chủ tự chạy một lượt, sau đó chạy lúc 13:30 và 21:00 mỗi ngày giao dịch. Mỗi lượt tốn một, hai lượt gọi Twelve Data, 2 đến 3 lần gọi AI và chừng 15 KB database. Nhật ký từng bước tự xoá sau 180 ngày, báo cáo thì giữ lại.
+Không phải làm gì thêm. Khoảng 90 giây sau khi cập nhật, nếu chưa có báo cáo nào hoặc lời dặn AI vừa đổi thì máy chủ tự chạy một lượt, sau đó chạy lúc 13:30 và 21:00 mỗi ngày giao dịch. Mỗi lượt tốn một, hai lượt gọi Twelve Data, 2 đến 3 lần gọi AI và chừng 15 KB database. Nhật ký từng bước tự xoá sau 180 ngày, báo cáo thì giữ lại.
 
 Báo cáo đọc ở trang **Hôm nay**, nhật ký từng bước ở trang **Agent**. Có thể xem nhanh ở mục `agent` của `/api/health`:
 

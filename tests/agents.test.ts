@@ -227,6 +227,10 @@ const has = (r: AgentResult<DataOut>, code: string) => r.issues.some((i) => i.co
   clock = vn('2026-12-22T10:00'); const upgraded = boot(); upgraded.db.runs.push({ id: 'cu', trigger: 'LICH', slot: '2026-12-21 21:00 #1', status: 'XONG', startedAt: new Date((clock - 13 * 3600) * 1000), version: 'ban-cu' }); world.dead = true;
   await go(upgraded, clock + 600); world.dead = false; await go(upgraded, clock + 600);
   ok(upgraded.db.runs.length === 2 && upgraded.db.runs[1].trigger === 'DAU' && upgraded.db.runs[1].status === 'LOI', 'bản mới lên mà chưa có báo cáo nào: tự chạy một lượt, hỏng thì không chạy đi chạy lại');
+  clock = vn('2026-12-22T21:02'); await upgraded.tick(); clock = vn('2026-12-23T10:00'); const same = boot(upgraded.db); await go(same, clock + 300);
+  ok(same.db.runs.length === 3 && same.db.reports.length === 1, 'khởi động lại mà lời dặn AI không đổi: giữ báo cáo cũ, không viết lại');
+  for (const r of same.db.runs) r.version = 'ban-cu'; same.db.versions[0].version = '0'; const renewed = boot(same.db); await go(renewed, clock + 300);
+  ok(renewed.db.runs.length === 4 && renewed.db.runs[3].trigger === 'DAU' && renewed.db.reports.length === 2 && renewed.db.versions.length === 2 && (await renewed.svc.today()).report.id === renewed.db.reports[1].id, 'lời dặn AI đổi: tự viết lại đúng một bản để không hiện mãi bài do lời dặn cũ viết');
   Date.now = realNow; globalThis.setTimeout = slow;
 
   // ---------- Ranh giới: agent không có đường nào tới bot, tài khoản MT5 hay Telegram ----------

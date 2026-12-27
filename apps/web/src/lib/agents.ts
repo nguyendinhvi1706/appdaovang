@@ -47,7 +47,7 @@ export type Board = {
 };
 
 export const LEVEL: Record<Level, string> = { THAP: 'Thấp', VUA: 'Vừa', CAO: 'Cao' };
-export const TRIGGER: Record<Run['trigger'], string> = { LICH: 'theo lịch', TAY: 'bấm tay', DAU: 'lượt đầu' };
+export const TRIGGER: Record<Run['trigger'], string> = { LICH: 'theo lịch', TAY: 'bấm tay', DAU: 'sau khi cập nhật app' };
 export const VERDICT: Record<Verdict, { text: string; tone: Tone }> = { DAT: { text: 'Đạt', tone: 'good' }, CANH_BAO: { text: 'Có cảnh báo', tone: 'warn' }, CHAN: { text: 'Bị chặn', tone: 'bad' } };
 export const STEP: Record<StepStatus, { text: string; tone: Tone }> = { OK: { text: 'Xong', tone: 'good' }, THIEU: { text: 'Xong, thiếu một phần', tone: 'warn' }, LOI: { text: 'Lỗi', tone: 'bad' }, BO_QUA: { text: 'Không chạy', tone: 'idle' } };
 export const leanTone = (l: Lean | null) => (l === 1 ? 'text-emerald-400' : l === -1 ? 'text-red-400' : 'text-gray-300');
