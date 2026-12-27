@@ -103,7 +103,7 @@ Muốn dừng thì tắt công tắc “Cho agent chạy” ở trang Agent. Mu�
 
 Không phải làm gì thêm. Khoảng bốn phút sau khi cập nhật, nếu có mô hình nào chưa có điểm thì máy chủ tự chấm một lần, tránh giờ ra lệnh phiên Mỹ và giờ agent chạy. Chấm xong thì thôi, lần sau khởi động chỉ đọc lại điểm cũ. Mỗi bản tốn chừng 65 KB database.
 
-Đo trên máy bị ép còn 0,1 CPU: mất khoảng 2 phút rưỡi, bộ nhớ cao nhất 291 MB, app vẫn trả lời bình thường trong lúc đó.
+Lần chấm đầu trên máy chủ thật mất 1 phút, bộ nhớ cao nhất 269 MB. Đo trên máy bị ép còn đúng 0,1 CPU thì mất khoảng 2 phút rưỡi, 291 MB. Trong lúc đó app vẫn trả lời bình thường.
 
 Xem ở trang **Mô hình**, hoặc mục `moHinh` của `/api/health`: `ban` là kết luận và điểm của từng bản, `dangCham` là tiến độ, `loi` là lý do nếu hỏng. Máy chủ bị tắt ngang ba lần liền giữa lúc chấm thì nó thôi tự chấm, phải vào trang Mô hình bấm **Chấm lại**.
 

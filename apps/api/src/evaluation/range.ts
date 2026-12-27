@@ -1,7 +1,7 @@
 import type { Forecaster, Params } from './model';
 import { rangeOf, World } from './world';
 
-/** Cách đoán đơn giản để so: trung bình 14 phiên gần nhất, đúng con số ADR 14 mà trang Biến động đang dùng */
+/** Cách đoán đơn giản để so: trung bình 14 phiên gần nhất. Cùng cách tính với ADR 14 ở trang Biến động, chỉ khác là phiên cắt theo 17:00 New York. */
 export function adr14(w: World, i: number): number {
   let s = 0;
   for (let k = i - 14; k < i; k++) s += w[k].bar!.high - w[k].bar!.low;

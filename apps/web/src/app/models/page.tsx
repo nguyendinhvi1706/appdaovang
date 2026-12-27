@@ -112,7 +112,7 @@ function Group({ m, o }: { m: ModelGroup; o: Overview }) {
       {head ? <>
         <Segmented label="Thước đo" value={id} options={all.map((x) => [x.id, x.label] as const)} onChange={setId} />
         <Board lines={lines} use={use} />
-        <p className="mt-3 text-xs leading-relaxed text-gray-500">{use.what}{m.kind === 'LUAT' && ' Cứ phá là theo: giá phá cạnh nào của vùng trước thì theo cạnh đó, không xét xu hướng.'}</p>
+        <p className="mt-3 text-xs leading-relaxed text-gray-500">{use.what} {m.kind === 'LUAT' ? 'Cứ phá là theo: giá phá cạnh nào của vùng trước thì theo cạnh đó, không xét xu hướng.' : 'ADR 14 là trung bình 14 phiên gần nhất. Ở đây phiên được cắt theo giờ New York nên con số lệch chút ít so với trang Biến động.'}</p>
       </> : !m.versions.some((v) => v.score) && <Waiting o={o} />}
       {m.versions.some((v) => v.score) && <ul className="mt-4 divide-y divide-border border-y border-border">{m.versions.map((v) => <Entry key={v.version} m={m} v={v} />)}</ul>}
       {head && <>
@@ -127,7 +127,7 @@ function Group({ m, o }: { m: ModelGroup; o: Overview }) {
   );
 }
 function Waiting({ o }: { o: Overview }) {
-  if (o.job) return <div><p className="mb-2 text-sm text-gray-300">Đang chấm lần đầu, mất khoảng 3 phút.</p><Meter part={o.job.part} label="Tiến độ chấm" /></div>;
+  if (o.job) return <div><p className="mb-2 text-sm text-gray-300">Đang chấm lần đầu, mất 1 đến 3 phút.</p><Meter part={o.job.part} label="Tiến độ chấm" /></div>;
   return <p className="text-sm leading-relaxed text-gray-400">{o.error ?? 'Chưa có điểm. Máy chủ tự chấm khi rảnh, thường trong vòng 5 phút sau khi khởi động.'}</p>;
 }
 
@@ -220,7 +220,7 @@ function Again({ load }: { load: Load<Overview> }) {
               {o.job && <div className="mb-3"><p className="mb-2 flex justify-between text-sm text-gray-300"><span>Đang chấm</span><span className="tabular-nums">{Math.round(o.job.part * 100)}%</span></p><Meter part={o.job.part} label="Tiến độ chấm" /></div>}
               {o.error && <p role="alert" className="mb-3 text-sm leading-relaxed text-red-300">{o.error}</p>}
               <button onClick={go} disabled={busy || !!o.job || !!no} className="btn flex min-h-[2.75rem] w-full items-center justify-center gap-2"><Icon name="refresh" className={`h-4 w-4 ${o.job ? 'animate-spin motion-reduce:animate-none' : ''}`} />{o.job ? 'Đang chấm' : 'Chấm lại'}</button>
-              <p className="mt-2 text-xs leading-relaxed text-gray-500">{no ?? `Mất khoảng 3 phút, app vẫn dùng bình thường. Còn ${rest} lượt hôm nay.`}</p>
+              <p className="mt-2 text-xs leading-relaxed text-gray-500">{no ?? `Mất 1 đến 3 phút, app vẫn dùng bình thường. Còn ${rest} lượt hôm nay.`}</p>
               {msg && <p role="alert" className="mt-2 text-sm text-red-400">{msg}</p>}
             </>
           );
