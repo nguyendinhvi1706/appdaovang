@@ -5,6 +5,7 @@ import type { MacroSnapshot } from '../market/macro.service';
 import type { NewsItem } from '../market/news';
 import type { Agent, AgentResult, Issue, RunContext } from './agent';
 import { Brain, whyFailed } from './brain';
+import { wrongMoves } from './check-moves';
 import { adviceIn, forecastIn, junkIn, strangeNames, strangeNumbers } from './check-text';
 import type { DataOut } from './data.agent';
 import { pickNews } from './news-pick';
@@ -28,15 +29,19 @@ export type Research = {
 export type ResearchIn = { data: DataOut; analysis: Analysis };
 export type NewsSource = { news(): Promise<NewsItem[]> };
 
-const NEWS_WAIT = 20_000, REPLAY = 2 * 3600, SHOWN = 3, MAX_TOKENS = 1400;
+const NEWS_WAIT = 20_000, REPLAY = 2 * 3600, SHOWN = 3, MAX_TOKENS = 2200;
+
+/** Tin chỉ kể giá vàng hôm đó lên xuống ra sao. Có một tin mới nhất là đủ. */
+const ABOUT_PRICE = /vàng thế giới|giá vàng|^(?:spot )?gold (?:price|rise|rose|fall|fell|gain|slip|drop|jump|climb|edge|hit|hold|near|steady|surge|tumble|rebound)/i;
 
 /** Câu tóm tắt có đúng với chính những tin nó dẫn không. Trả lý do bỏ, null nếu đạt. */
 export function wrongPoint(text: string, items: NewsItem[]): string | null {
-  const source = items.map(newsLine).join('\n'), numbers = strangeNumbers(text, source), names = strangeNames(text, source), junk = junkIn(text), guess = forecastIn(text), tip = adviceIn(text);
+  const source = items.map(newsLine).join('\n'), numbers = strangeNumbers(text, source), names = strangeNames(text, source), moves = wrongMoves(text, source), junk = junkIn(text), guess = forecastIn(text), tip = adviceIn(text);
   if (junk) return junk;
   if (text.length > 260) return 'quá dài';
   if (numbers.length) return `con số ${numbers.join(', ')} không có trong tin gốc`;
   if (names.length) return `${names.join(', ')} không có trong tin gốc`;
+  if (moves.length) return moves.join(', ');
   return guess ? `đoán giá: "${guess}"` : tip ? `khuyên giao dịch: "${tip}"` : null;
 }
 const sourceOf = (n: NewsItem): Source => ({ name: n.source, title: n.title, url: n.link, at: n.pubDate });
@@ -59,7 +64,7 @@ export class ResearchAgent implements Agent<ResearchIn, Research> {
   readonly version = PROMPT_VERSION;
   readonly name = 'Tin tức';
   readonly task = 'Chọn tin đáng đọc với vàng, nhờ AI tóm tắt, rồi đối chiếu từng ý với tin gốc. Ý nào cũng kèm nguồn.';
-  readonly limits = { timeoutMs: 60_000, maxCalls: 1, maxTokens: 6000, retries: 1 };
+  readonly limits = { timeoutMs: 60_000, maxCalls: 1, maxTokens: 7000, retries: 1 };
   constructor(private source: NewsSource, private brain: Brain) {}
 
   async run({ data, analysis }: ResearchIn, ctx: RunContext): Promise<AgentResult<Research>> {
@@ -79,8 +84,10 @@ export class ResearchAgent implements Agent<ResearchIn, Research> {
     if (!reason) try {
       const r = await this.brain.ask({ messages: newsMessages(read), maxTokens: MAX_TOKENS, until: ctx.until - 3000, signal: ctx.signal }), found = parsePoints(r.text), dropped: Research['dropped'] = [], news: Point[] = [];
       tokens = r.tokens;
-      for (const p of found ?? []) {
-        const items = p.refs.map((n) => read[n - 1]), why = !items.length || items.some((x) => !x) ? 'dẫn tin không có trong danh sách' : wrongPoint(p.text, items);
+      const priced = (items: NewsItem[]) => items.every((x) => ABOUT_PRICE.test(x.title)); let told = false;
+      for (const p of [...(found ?? [])].sort((a, b) => Math.min(...a.refs) - Math.min(...b.refs))) {
+        const items = p.refs.map((n) => read[n - 1]), why = !items.length || items.some((x) => !x) ? 'dẫn tin không có trong danh sách' : priced(items) && told ? 'đã có tin mới hơn về giá vàng' : wrongPoint(p.text, items);
+        if (!why && priced(items)) told = true;
         if (why) dropped.push({ text: p.text, why }); else if (news.length < 4) news.push({ kind: 'TIN', text: p.text, sources: items.map(sourceOf) });
       }
       if (dropped.length) issues.push({ level: 'INFO', code: 'BO_Y', text: `Bỏ ${dropped.length} ý không khớp tin gốc: ${dropped.map((d) => d.why).join('; ')}.` });

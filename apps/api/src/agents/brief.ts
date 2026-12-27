@@ -1,4 +1,6 @@
 import type { Analysis, Finding, Lean } from '../analysis/types';
+import { wrongMoves } from './check-moves';
+import { wrongStates } from './check-states';
 import { adviceIn, forecastIn, junkIn, strangeNames, strangePairs, word } from './check-text';
 
 /**
@@ -11,8 +13,11 @@ type Kind = 'GIA' | 'EMA20' | 'EMA50' | 'EMA200' | 'RSI' | 'DINH' | 'DAY' | 'BIE
 type Frame = 'ngày' | '4 giờ' | '1 giờ';
 /** text: chữ sẽ hiện ra. sign: chiều thay đổi của số đó, 0 nếu nó không phải là một thay đổi. also: chữ bắt buộc phải có trong cùng câu. */
 export type Code = { text: string; kind: Kind; frame: Frame | null; sign: Lean; also?: RegExp };
-type Way = { name: string; re: RegExp; lean: Lean };
-export type Brief = { facts: string; codes: Map<string, Code>; ways: Way[]; lean: Lean; level: string; macro: Lean };
+/** firm: app đã chốt chiều của thứ này, nên khi chiều là 0 thì nói tăng hay giảm đều sai */
+type Way = { name: string; re: RegExp; lean: Lean; firm?: boolean };
+export type Brief = { facts: string; codes: Map<string, Code>; ways: Way[]; lean: Lean; level: string; macro: Lean; news: string; a: Analysis };
+/** Chiều của những thứ này app có số riêng để soát, không lấy theo tin */
+export const OWN = ['vàng', 'đồng đô la', 'lợi suất'];
 
 const LEVEL = { THAP: 'thấp', VUA: 'vừa', CAO: 'cao' }, sign = (x: number): Lean => (x > 0 ? 1 : x < 0 ? -1 : 0), told = (l: Lean) => (l > 0 ? 'nghiêng tăng' : l < 0 ? 'nghiêng giảm' : 'chưa nghiêng');
 /** Hai phiếu ngược nhau thì coi như không có chiều, để khỏi bắt lỗi oan */
@@ -26,7 +31,7 @@ function describe(key: string, text: string, value: number, line: string): Code 
   if (/^rsi/.test(key)) return { ...base, kind: 'RSI' };
   if (/Break$/.test(key)) return { ...base, kind: /trên đỉnh/.test(line) ? 'DINH' : 'DAY' };
   if (/^(?:atr|adr|today|volRatio)/.test(key)) return { ...base, frame: null, kind: 'BIEN_DO' };
-  if (/^(?:real10|y2)/.test(key)) return { ...base, kind: 'LOI_SUAT', sign: /Bp$/.test(key) ? sign(value) : 0, also: /^y2/.test(key) ? /2 năm|hai năm/i : undefined };
+  if (/^(?:real10|y2)/.test(key)) return { ...base, kind: 'LOI_SUAT', sign: /Bp$/.test(key) ? sign(value) : 0, also: /^y2/.test(key) ? /2 năm|hai năm/i : /lợi suất thực/i };
   if (/^dxy/.test(key)) return { ...base, kind: 'DO_LA', sign: /Pct$/.test(key) ? sign(value) : 0 };
   if (/^ret\d+$/.test(key)) return { ...base, kind: 'GIA', sign: sign(value), also: new RegExp(`${key.slice(3)} phiên`) };
   return { ...base, kind: 'GIA', also: key === 'ruleRef' ? /100 phiên/ : undefined };
@@ -78,15 +83,15 @@ export function makeBrief(a: Analysis, news: string[]): Brief {
   ].join('\n');
   const trend = by('trend'), momentum = by('momentum'), structure = by('structure'), bp = (k: string): Lean => sign(a.nums[k] ?? 0), pct = Number((a.nums.dxyPct ?? 0).toFixed(1));
   const ways: Way[] = [
-    { name: 'xu hướng lớn', re: word('xu hướng(?! (?:khung|ngắn|nhỏ|trong ngày|4|1|bốn|một))|bức tranh lớn'), lean: trend.lean },
+    { name: 'xu hướng lớn', re: word('xu hướng(?! (?:khung|ngắn|nhỏ|trong ngày|4|1|bốn|một))|bức tranh lớn'), lean: trend.lean, firm: true },
     { name: 'khung ngày', re: word('khung ngày'), lean: agree(trend.lean, structure.reasons[0].lean) },
     { name: 'khung 4 giờ', re: word('(?:khung )?(?:4|bốn) giờ|H4'), lean: agree(trend.reasons[2].lean, structure.reasons[1].lean) },
     { name: 'khung 1 giờ', re: word('(?:khung )?(?:1|một) giờ|H1'), lean: agree(trend.reasons[3].lean, structure.reasons[2].lean) },
-    { name: 'đà', re: word('động lượng|đà(?! (?:tăng|giảm|hồi|bán|mua|phục hồi))'), lean: momentum.lean },
+    { name: 'đà', re: word('động lượng|đà(?! (?:tăng|giảm|hồi|bán|mua|phục hồi))'), lean: momentum.lean, firm: true },
     { name: 'lợi suất thực', re: word('lợi suất thực'), lean: bp('real10Bp') }, { name: 'lợi suất 2 năm', re: word('lợi suất (?:kỳ hạn )?(?:2|hai) năm'), lean: bp('y2Bp') },
     { name: 'lợi suất', re: word('lợi suất(?! (?:thực|kỳ hạn|2|hai))'), lean: agree(bp('real10Bp'), bp('y2Bp')) }, { name: 'đồng đô la', re: word('đô la|USD|DXY|bạc xanh'), lean: sign(pct) },
   ];
-  return { facts, codes, ways, lean: a.lean, level: LEVEL[a.level], macro: by('macro').lean };
+  return { facts, codes, ways, lean: a.lean, level: LEVEL[a.level], macro: by('macro').lean, news: news.join('\n'), a };
 }
 
 /** Điền số thật vào chỗ của mã. Bỏ đơn vị bị lặp khi AI tự thêm. */
@@ -137,6 +142,7 @@ export function reversed(text: string, b: Pick<Brief, 'ways' | 'lean' | 'level' 
   for (const raw of text.split(/[.,;:!?()]|(?<!\p{L})(?:nhưng|còn|trong khi|dù|mặc dù|tuy|song|khi|trái lại|ngược lại|và|mà)(?!\p{L})/u)) {
     const s = bare(raw), hit = b.ways.filter((w) => w.re.test(s)), up = !!s.match(UPS), down = !!s.match(DOWNS), leans = hit.map((w) => w.lean).filter(Boolean);
     if (up !== down && leans.length && new Set(leans).size === 1 && leans[0] !== (up ? 1 : -1)) out.push(`${hit.find((w) => w.lean)!.name} đang ${leans[0] > 0 ? 'tăng' : 'giảm'}, câu lại viết ${up ? 'tăng' : 'giảm'}: "${raw.trim()}"`);
+    if (up !== down && hit.length === 1 && hit[0].firm && !hit[0].lean) out.push(`App chưa thấy ${hit[0].name} nghiêng về bên nào, câu lại viết ${up ? 'tăng' : 'giảm'}: "${raw.trim()}"`);
     const said = s.match(/nghiêng (?:hẳn |hơi |rõ )?(?:về )?(?:phía |bên )?(tăng|giảm)/iu);
     if (said && !hit.length && !word('động lượng|đà|cấu trúc|vĩ mô|số đo|khung|chỉ có').test(s) && b.lean !== (said[1].toLowerCase() === 'tăng' ? 1 : -1)) out.push(`Kết luận của app là ${told(b.lean)}, câu lại viết "${said[0]}"`);
     if (b.macro && word('vĩ mô|bối cảnh').test(s)) { const good = word('có lợi|thuận(?! chiều)|hỗ trợ|ủng hộ|nâng đỡ').test(s.replace(/bất lợi|không thuận|chưa thuận/giu, '')), bad = word('bất lợi|không thuận|gây áp lực|cản trở|kìm').test(s); if (good !== bad && (good ? 1 : -1) !== b.macro) out.push(`Vĩ mô đang ${b.macro > 0 ? 'thuận' : 'không thuận'} cho vàng, câu lại viết ngược: "${raw.trim()}"`); }
@@ -152,6 +158,6 @@ export function faults(text: string, b: Brief): string[] {
   return [
     ...(junk ? [`Đoạn văn ${junk}`] : []), ...misplaced(text, b.codes),
     ...strangePairs(shown, b.facts.replace(/\{\w+\}/g, ' ')).map((x) => `Con số "${x}" không có trong dữ liệu`), ...strangeNames(shown, b.facts).map((x) => `"${x}" không được nhắc tới trong dữ liệu`),
-    ...reversed(text.replace(/\{\w+\}/g, ''), b), ...(guess ? [`Câu "${guess}" đoán giá sẽ đi đâu`] : []), ...(tip ? [`Câu "${tip}" khuyên giao dịch`] : []),
+    ...reversed(text.replace(/\{\w+\}/g, ''), b), ...wrongStates(text, b.a), ...wrongMoves(shown, b.news, OWN).map((x) => x.replace('tin gốc', 'phần tin')), ...(guess ? [`Câu "${guess}" đoán giá sẽ đi đâu`] : []), ...(tip ? [`Câu "${tip}" khuyên giao dịch`] : []),
   ];
 }

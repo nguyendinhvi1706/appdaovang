@@ -37,7 +37,7 @@ export type LlmOptions = {
   /** Để nơi gọi ngắt giữa chừng được */
   signal?: AbortSignal;
   /** Bảo model suy luận ngắn thôi. Suy luận dài thì ăn hết token trước khi viết ra chữ nào. */
-  brief?: boolean;
+  effort?: 'low' | 'medium';
 };
 
 const logger = new Logger('LLM');
@@ -86,11 +86,11 @@ async function pickReplacement(tried: Set<string>): Promise<string | null> {
   return pref ?? available.find((m) => !tried.has(m)) ?? null;
 }
 
-async function callOnce(kind: AiKind, model: string, messages: LlmMessage[], temperature: number, { maxTokens, timeoutMs = 90_000, signal, brief }: LlmOptions) {
+async function callOnce(kind: AiKind, model: string, messages: LlmMessage[], temperature: number, { maxTokens, timeoutMs = 90_000, signal, effort }: LlmOptions) {
   const { baseUrl, apiKey } = cfg();
   const body: Record<string, unknown> = { model, temperature, messages };
   if (maxTokens) body.max_tokens = maxTokens;
-  if (brief && /gpt-oss/.test(model)) body.reasoning_effort = 'low';
+  if (effort && /gpt-oss/.test(model)) body.reasoning_effort = effort;
   const limit = AbortSignal.timeout(timeoutMs);
   const res = await fetch(`${baseUrl}/chat/completions`, {
     method: 'POST',

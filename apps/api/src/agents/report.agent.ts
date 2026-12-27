@@ -9,13 +9,22 @@ import { byAi, byCode, Report, ReportIn } from './report';
 export type Draft = { text: string; faults: string[] };
 export type ReportOut = Report & { drafts: Draft[] };
 
-const MAX_TOKENS = 1600, FIRST = 45_000, LONGEST: Record<PartId, number> = { 'tom-tat': 340, gia: 520, 'boi-canh': 460 };
+const MAX_TOKENS = 2400, FIRST = 45_000, CODES = 4, WORDS = 30, LONGEST: Record<PartId, number> = { 'tom-tat': 340, gia: 520, 'boi-canh': 460 };
 const NAME = Object.fromEntries(PARTS) as Record<PartId, string>;
 
 /** Lỗi của cả bài. Rỗng là đạt. */
 export function draftFaults(parts: Record<PartId, string> | null, brief: Brief): string[] {
   if (!parts) return ['Bài chưa đúng mẫu ba dòng TÓM TẮT, GIÁ, BỐI CẢNH'];
-  return PARTS.flatMap(([id]) => [...(fill(parts[id], brief.codes).length > LONGEST[id] ? [`Phần ${NAME[id]} quá dài`] : []), ...faults(parts[id], brief).map((x) => `${NAME[id]}: ${x}`)]);
+  const count = PARTS.reduce((n, [id]) => n + (parts[id].match(/\{\w+\}/g)?.length ?? 0), 0);
+  return [
+    // Nhồi nhiều số hay viết câu dài thì đúng cũng khó đọc
+    ...(count > CODES ? [`Bài nhét ${count} mã số. Chỉ giữ tối đa ${CODES} số người đọc cần nhớ, còn lại nói bằng lời`] : []),
+    ...PARTS.flatMap(([id]) => [
+      ...(fill(parts[id], brief.codes).length > LONGEST[id] ? [`Phần ${NAME[id]} quá dài`] : []),
+      ...parts[id].split(/(?<=[.!?])\s+/).filter((s) => s.split(/\s+/).length > WORDS).map((s) => `${NAME[id]}: câu dài quá, tách thành câu ngắn: "${s.slice(0, 50)}..."`), ...(/;/.test(parts[id]) ? [`${NAME[id]}: không nối câu bằng dấu chấm phẩy`] : []),
+      ...faults(parts[id], brief).map((x) => `${NAME[id]}: ${x}`),
+    ]),
+  ];
 }
 
 /** Nhờ AI kể lại số liệu đã duyệt cho dễ hiểu. Bài sai thì bắt viết lại một lần, vẫn sai hoặc AI hỏng thì code tự viết, nên lượt nào cũng có báo cáo. */
@@ -24,7 +33,7 @@ export class ReportAgent implements Agent<ReportIn, ReportOut> {
   readonly version = PROMPT_VERSION;
   readonly name = 'Báo cáo';
   readonly task = 'Nhờ AI kể lại số liệu đã duyệt cho dễ hiểu. Bài sai thì viết lại một lần, vẫn sai thì code tự viết.';
-  readonly limits = { timeoutMs: 90_000, maxCalls: 2, maxTokens: 12_000, retries: 1 };
+  readonly limits = { timeoutMs: 90_000, maxCalls: 2, maxTokens: 14_000, retries: 1 };
   constructor(private brain: Brain) {}
 
   async run(input: ReportIn, ctx: RunContext): Promise<AgentResult<ReportOut>> {

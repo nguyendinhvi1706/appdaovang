@@ -2,7 +2,9 @@ import type { Analysis, FindingId, Lean, Level } from '../analysis/types';
 import { DAY } from '../data/calendar';
 import { eventName } from '../market/event-names';
 import type { MacroSnapshot } from '../market/macro.service';
-import { makeBrief, reversed } from './brief';
+import { makeBrief, OWN, reversed } from './brief';
+import { wrongMoves } from './check-moves';
+import { wrongStates } from './check-states';
 import { adviceIn, forecastIn, junkIn, strangeNames, strangeNumbers, strangePairs } from './check-text';
 import { newsLine, PartId } from './prompts';
 import type { Point, Research } from './research.agent';
@@ -89,8 +91,8 @@ export function reviewReport(r: Report, input: ReportIn): Found[] {
   const odd = strangePairs(all, source), count = (all.match(/\d+(?:[.,:/]\d+)*/g) ?? []).length + r.points.reduce((s, p) => s + (p.text.match(/\d+(?:[.,:/]\d+)*/g) ?? []).length, 0);
   const links = new Map((research?.read ?? []).map((n) => [n.link, n])), news = r.points.filter((p) => p.kind === 'TIN'), macroText = a.findings.find((f) => f.id === 'macro')!.reasons.map((x) => x.text).join('\n');
   const orphan = r.points.find((p) => !p.sources.length || p.sources.some((s) => !/^https?:\/\/\S+$/.test(s.url)) || (p.kind === 'TIN' && p.sources.some((s) => !links.has(s.url))));
-  const loose = r.points.flatMap((p) => { const text = p.kind === 'TIN' ? p.sources.map((s) => links.get(s.url)).filter((n) => !!n).map((n) => newsLine(n!)).join('\n') : macroText; return [...strangeNumbers(p.text, text), ...(r.by === 'AI' && p.kind === 'TIN' ? strangeNames(p.text, text) : [])]; });
-  const against = r.by === 'AI' ? reversed(prose, makeBrief(a, [])) : [], names = r.by === 'AI' ? strangeNames(prose, `${source}\n${NAMES['boi-canh']}`) : [], junk = r.by === 'AI' ? r.parts.map((p) => junkIn(p.text)).find((x) => x) : null, talk = [prose, ...news.map((p) => p.text)].join('\n');
+  const loose = r.points.flatMap((p) => { const text = p.kind === 'TIN' ? p.sources.map((s) => links.get(s.url)).filter((n) => !!n).map((n) => newsLine(n!)).join('\n') : macroText; return [...strangeNumbers(p.text, text), ...(r.by === 'AI' && p.kind === 'TIN' ? [...strangeNames(p.text, text), ...wrongMoves(p.text, text)] : [])]; });
+  const against = r.by === 'AI' ? [...reversed(prose, makeBrief(a, [])), ...wrongStates(prose, a), ...wrongMoves(prose, news.map((p) => p.text).join('\n'), OWN)] : [], names = r.by === 'AI' ? strangeNames(prose, `${source}\n${NAMES['boi-canh']}`) : [], junk = r.by === 'AI' ? r.parts.map((p) => junkIn(p.text)).find((x) => x) : null, talk = [prose, ...news.map((p) => p.text)].join('\n');
   const guess = forecastIn(talk), tip = adviceIn(talk), hole = r.parts.find((p) => !p.text.trim());
   return [
     found('so-bao-cao', 'Con số có thật', odd.length > 0 && `Con số không có trong số liệu: ${odd.slice(0, 5).join(', ')}.`, `Cả ${count} con số trong báo cáo đều có trong số liệu.`),

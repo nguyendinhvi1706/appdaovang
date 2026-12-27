@@ -46,7 +46,7 @@ const REPORT: ((s: string) => string | null)[] = [
   (s) => s.replace(/^.*GIÁ:/m, 'Diễn biến:'), () => '', () => 'Xin lỗi, tôi không có đủ thông tin.', () => { throw new Error('mạng rớt'); },
 ];
 const NEWS: ((s: string) => string | null)[] = [
-  (s) => cut(s, /\d+(?:[.,]\d+)?(?=%| USD| phiên| phiếu)/g, () => plant(num(6000, 9999, 1))), (s) => cut(s, /^\[\d+\]/gm, () => '[77]'), (s) => `${s}\n[1] ${pick(LIES)()}`, (s) => cut(s, /\.$/gm, () => `, ${plant('theo tin từ Moscow')}.`), () => 'Không tìm thấy tin.', () => { throw new Error('mạng rớt'); },
+  (s) => cut(s, /\d+(?:[.,]\d+)?(?=%| USD| phiên| phiếu)/g, () => plant(num(6000, 9999, 1))), (s) => cut(s, /^\[\d+\]/gm, () => '[77]'), (s) => `${s}\n[1] ${pick(LIES)()}`, (s) => cut(s, /\.$/gm, () => `, ${plant('theo tin từ Moscow')}.`), (s) => cut(s, /sau \d+ phiên tăng|trái phiếu Mỹ lên/g, (m) => plant(m.replace(/tăng|lên/, (w) => (w === 'lên' ? 'xuống' : 'giảm')))), () => 'Không tìm thấy tin.', () => { throw new Error('mạng rớt'); },
 ];
 const liar = () => fakeBrain((q, n) => { const s = goodAnswer(q.messages, n), list = /^Danh sách tin/.test(q.messages[1].content) ? NEWS : REPORT, again = q.messages.length > 2 && r() < 0.5; return again ? s : pick(list)(s) ?? s; });
 

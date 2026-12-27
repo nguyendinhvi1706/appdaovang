@@ -60,7 +60,7 @@ export class AgentBrain implements Brain {
       if (why) throw new Error(why);
       this.count++;
       try {
-        const r = await llmChat('agent', q.messages, { temperature: 0.3, maxTokens: q.maxTokens, brief: true, signal: q.signal, timeoutMs: Math.max(1000, q.until - Date.now()) });
+        const r = await llmChat('agent', q.messages, { temperature: 0.3, maxTokens: q.maxTokens, effort: 'medium', signal: q.signal, timeoutMs: Math.max(1000, q.until - Date.now()) });
         return { text: r.content, model: r.model, tokens: r.tokens };
       } catch (e) {
         if (!(e instanceof LlmError) || e.status !== 429) throw e;

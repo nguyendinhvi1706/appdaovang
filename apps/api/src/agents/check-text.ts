@@ -135,12 +135,13 @@ export function strangePairs(text: string, source: string): string[] {
 const US = /\bU\.?S\.?\b|America|Mỹ|Hoa Kỳ|Washington|\bFed\b|FOMC|Federal|Treasury|Trump|White House|Congress/;
 /** Tên tiếng Việt và cách nguồn tiếng Anh gọi nó */
 const ALIAS: [RegExp, RegExp][] = [
+  [/trái phiếu (?:Kho bạc|Chính phủ|chính phủ)(?: Mỹ| Hoa Kỳ)?/g, /Treasur|\byields?\b|\bbonds?\b|trái phiếu|lợi suất/i],
   [/Cục Dự trữ Liên bang(?: Mỹ)?|(?<!\p{L})Fed(?!\p{L})/gu, /\bFed\b|FOMC|Federal Reserve|Cục Dự trữ Liên bang/], [/Bộ Tài chính(?: Mỹ)?|Kho bạc(?: Mỹ)?/g, /Treasur|Bộ Tài chính|Kho bạc/], [/Bộ Lao động(?: Mỹ)?/g, /Labor|BLS|Bộ Lao động/],
   [/Nhà Trắng/g, /White House|Nhà Trắng/], [/Quốc hội(?: Mỹ)?|Thượng viện|Hạ viện/g, /Congress|Senate|House|Quốc hội|Thượng viện|Hạ viện/], [/Phố Wall/g, /Wall Street|stocks?|S&P|Dow|Nasdaq|Phố Wall/i], [/Donald(?= Trump)/g, /Trump/], [/Jerome(?= Powell)/g, /Powell/],
   [/Trung Quốc|Bắc Kinh|(?<=(?:Mỹ|Hoa Kỳ)\s?-\s?)Trung(?!\p{L})/gu, /Chin(?:a|ese)|PBOC|Beijing|yuan|Trung/], [/Nhật Bản|(?<!\p{L})Nhật(?!\p{L})/gu, /Japan|BOJ|Tokyo|yen\b|JPY|Nhật/i], [/Hàn Quốc/g, /Korea|Hàn Quốc/], [/Triều Tiên/g, /North Korea|Triều Tiên/], [/Đài Loan/g, /Taiwan|Đài Loan/], [/Ấn Độ/g, /India|Ấn Độ/],
   [/[Cc]hâu Á/g, /Asia|châu Á/i], [/Trung Đông/g, /Middle East|Trung Đông|Iran|Israel|Houthi|Gaza|Yemen|Syria|Lebanon|Hormuz|Red Sea/], [/Biển Đỏ/g, /Red Sea|Biển Đỏ/], [/Ả Rập Xê Út|Ả Rập Saudi/g, /Saudi|Ả Rập/], [/Thổ Nhĩ Kỳ/g, /Turk|Türk|Thổ Nhĩ Kỳ/],
   [/Liên minh châu Âu|(?:khu vực )?[Cc]hâu Âu|(?<!\p{L})EU(?!\p{L})/gu, /Europ|\bEU\b|euro|ECB|châu Âu/i], [/(?<!\p{L})Đức(?!\p{L})/gu, /German|Đức/], [/(?<!\p{L})Pháp(?!\p{L})/gu, /Fr(?:ance|ench)|Pháp/], [/(?<!\p{L})Anh(?!\p{L})/gu, /\bU\.?K\b|Brit|BOE|England|GBP|Anh/], [/(?<!\p{L})Nga(?!\p{L})/gu, /Russia|Kremlin|Putin|Moscow|Nga/],
-  [/Ukraina/g, /Ukrain/], [/(?<!\p{L})Úc(?!\p{L})/gu, /Australia|RBA|AUD|Úc/], [/Thụy Sĩ/g, /Swiss|Switzerland|SNB|Thụy Sĩ/], [/Giáng [Ss]inh/g, /Christmas|Giáng [Ss]inh|holiday/i], [/Hoa Kỳ|(?<!\p{L})Mỹ(?!\p{L})/gu, US], [/(?<!\p{L})USD(?!\p{L})/gu, /\$|USD|dollar|đô/i],
+  [/Ukraina/g, /Ukrain/], [/Ba Lan/g, /Pol(?:and|ish)|Ba Lan/], [/Hồng Kông/g, /Hong Kong|Hồng Kông/], [/Nam Phi/g, /South Africa|Nam Phi/], [/Tây Ban Nha/g, /Spa(?:in|nish)|Tây Ban Nha/], [/Hà Lan/g, /Netherlands|Dutch|Hà Lan/], [/Thụy Điển/g, /Swed|Thụy Điển/], [/Na Uy/g, /Norw|Na Uy/], [/Thái Lan/g, /Thai/], [/Ai Cập/g, /Egypt|Ai Cập/], [/(?:Cộng hòa )?Séc(?!\p{L})/gu, /Czech|Séc/], [/Italia/g, /Ital/], [/(?<!\p{L})Úc(?!\p{L})/gu, /Australia|RBA|AUD|Úc/], [/Thụy Sĩ/g, /Swiss|Switzerland|SNB|Thụy Sĩ/], [/Giáng [Ss]inh/g, /Christmas|Giáng [Ss]inh|holiday/i], [/Hoa Kỳ|(?<!\p{L})Mỹ(?!\p{L})/gu, US], [/(?<!\p{L})USD(?!\p{L})/gu, /\$|USD|dollar|đô/i],
 ];
 /** Từ viết hoa mà câu nào cũng được dùng */
 const COMMON = new Set(['việt', 'nam', 'hai', 'ba', 'tư', 'năm', 'sáu', 'bảy', 'nhật', 'chủ', 'app', 'ema', 'rsi', 'macd', 'atr', 'dxy', 'usd', 'xauusd', 'h1', 'h4', 'd1']);
@@ -177,7 +178,7 @@ const TRADE = 'mua|bán|buy|sell|long|short|vào lệnh|đặt lệnh|mở lện
 const ADVICE = [
   new RegExp(`(?<!\\p{L})(?:nên|hãy|cần|canh|ưu tiên|cân nhắc|khuyến nghị|khuyên)\\s+(?:(?:đặt lệnh|vào lệnh|mở lệnh|canh|chờ|xem xét|cân nhắc|ưu tiên)\\s+)?(?:${TRADE})(?!\\p{L})`, 'iu'),
   /(?<!\p{L})(?:nhà đầu tư|nhà giao dịch|người giao dịch|trader|bạn)(?!\p{L})[^.;\n]{0,24}(?<!\p{L})(?:nên|cần|hãy|phải)(?!\p{L})/iu,
-  word('điểm (?:vào|mua|bán)|vùng (?:mua|bán)|cơ hội (?:mua|bán|vào)|tín hiệu (?:mua|bán|vào)|lệnh (?:mua|bán|chờ)|vào lệnh|đặt lệnh|chốt lời|cắt lỗ|stop ?loss|take ?profit|SL|TP|buy|sell|lot|đòn bẩy'),
+  word('điểm (?:vào|mua|bán)|vùng (?:mua|bán)|cơ hội (?:mua|bán|vào)|tín hiệu (?:mua|bán|vào)|lệnh (?:mua|bán|chờ)|vào lệnh|đặt lệnh|(?<!(?:nhà đầu tư|giới đầu tư|thị trường|hoạt động|áp lực|lực|bán|làn sóng|nhu cầu)\\s(?:\\p{L}+\\s){0,2})chốt lời|cắt lỗ|stop ?loss|take ?profit|SL|TP|buy|sell|lot|đòn bẩy'),
 ];
 const first = (list: RegExp[], text: string) => { for (const re of list) { const m = norm(text).match(re); if (m) return m[0].trim(); } return null; };
 /** Đoạn chữ đang đoán giá sẽ đi đâu */
