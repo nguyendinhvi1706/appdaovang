@@ -175,6 +175,6 @@ export function faults(text: string, b: Brief): string[] {
   return [
     ...(junk ? [`Đoạn văn ${junk}`] : []), ...misplaced(text, b.codes),
     ...strangePairs(shown, b.facts.replace(/\{\w+\}/g, ' ')).map((x) => `Con số "${x}" không có trong dữ liệu`), ...strangeNames(shown, b.facts).map((x) => `"${x}" không được nhắc tới trong dữ liệu`),
-    ...reversed(text.replace(/\{\w+\}/g, ''), b), ...wrongStates(text, b.a), ...wrongMoves(shown, b.news, OWN).map((x) => x.replace('tin gốc', 'phần tin')), ...(guess ? [`Câu "${guess}" đoán giá sẽ đi đâu`] : []), ...(tip ? [`Câu "${tip}" khuyên giao dịch`] : []),
+    ...reversed(text.replace(/\{\w+\}/g, ''), b), ...wrongStates(text, b.a, b.news), ...wrongMoves(shown, b.news, OWN).map((x) => x.replace('tin gốc', 'phần tin')), ...(guess ? [`Câu "${guess}" đoán giá sẽ đi đâu`] : []), ...(tip ? [`Câu "${tip}" khuyên giao dịch`] : []),
   ];
 }

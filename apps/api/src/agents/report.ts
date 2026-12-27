@@ -37,7 +37,7 @@ const vn = (t: number) => { const d = new Date((t + 7 * 3600) * 1000).toISOStrin
 const COUNT = ['không', 'một', 'hai', 'ba', 'bốn'];
 /** App nói nghiêng khi một bên hơn bên kia ít nhất hai trong bốn nhận định. Nói rõ còn dư mấy cái trước khi hết nghiêng. */
 function balance(a: Analysis): string {
-  if (!a.lean) return 'Khi một bên hơn bên kia từ hai nhận định trở lên thì app mới nói là nghiêng.';
+  if (!a.lean) return 'Một bên hơn bên kia từ hai nhận định trở lên. Tới lúc đó app mới nói là nghiêng.';
   const votes = a.findings.filter((f) => f.id !== 'volatility' && f.lean), same = votes.filter((f) => f.lean === a.lean).length, lose = same - (votes.length - same) - 1;
   return `${lose === 1 ? 'Chỉ cần một' : `Khi ${COUNT[lose]}`} trong ${COUNT[same]} nhận định đang nghiêng ${a.lean > 0 ? 'tăng' : 'giảm'} không còn nghiêng nữa thì app thôi nói là nghiêng.`;
 }
@@ -89,10 +89,10 @@ export function reviewReport(r: Report, input: ReportIn): Found[] {
   const { analysis: a, research } = input, source = corpus(input), prose = r.parts.map((p) => p.text).join('\n'), all = [r.title, r.why, r.clash ?? '', prose, ...r.watch, ...r.wrong].join('\n');
   const found = (id: string, name: string, bad: string | null | false, good: string): Found => ({ id, name, result: bad ? 'CHAN' : 'DAT', text: bad || good });
   const odd = strangePairs(all, source), count = (all.match(/\d+(?:[.,:/]\d+)*/g) ?? []).length + r.points.reduce((s, p) => s + (p.text.match(/\d+(?:[.,:/]\d+)*/g) ?? []).length, 0);
-  const links = new Map((research?.read ?? []).map((n) => [n.link, n])), news = r.points.filter((p) => p.kind === 'TIN'), macroText = a.findings.find((f) => f.id === 'macro')!.reasons.map((x) => x.text).join('\n');
+  const links = new Map((research?.read ?? []).map((n) => [n.link, n])), news = r.points.filter((p) => p.kind === 'TIN'), told = news.map((p) => p.text).join('\n'), macroText = a.findings.find((f) => f.id === 'macro')!.reasons.map((x) => x.text).join('\n');
   const orphan = r.points.find((p) => !p.sources.length || p.sources.some((s) => !/^https?:\/\/\S+$/.test(s.url)) || (p.kind === 'TIN' && p.sources.some((s) => !links.has(s.url))));
   const loose = r.points.flatMap((p) => { const text = p.kind === 'TIN' ? p.sources.map((s) => links.get(s.url)).filter((n) => !!n).map((n) => newsLine(n!)).join('\n') : macroText; return [...strangeNumbers(p.text, text), ...(r.by === 'AI' && p.kind === 'TIN' ? [...strangeNames(p.text, text), ...wrongMoves(p.text, text)] : [])]; });
-  const against = r.by === 'AI' ? [...reversed(prose, makeBrief(a, [])), ...wrongStates(prose, a), ...wrongMoves(prose, news.map((p) => p.text).join('\n'), OWN)] : [], names = r.by === 'AI' ? strangeNames(prose, `${source}\n${NAMES['boi-canh']}`) : [], junk = r.by === 'AI' ? r.parts.map((p) => junkIn(p.text)).find((x) => x) : null, talk = [prose, ...news.map((p) => p.text)].join('\n');
+  const against = r.by === 'AI' ? [...reversed(prose, makeBrief(a, [])), ...wrongStates(prose, a, told), ...wrongMoves(prose, told, OWN)] : [], names = r.by === 'AI' ? strangeNames(prose, `${source}\n${NAMES['boi-canh']}`) : [], junk = r.by === 'AI' ? r.parts.map((p) => junkIn(p.text)).find((x) => x) : null, talk = `${prose}\n${told}`;
   const guess = forecastIn(talk), tip = adviceIn(talk), hole = r.parts.find((p) => !p.text.trim());
   return [
     found('so-bao-cao', 'Con số có thật', odd.length > 0 && `Con số không có trong số liệu: ${odd.slice(0, 5).join(', ')}.`, `Cả ${count} con số trong báo cáo đều có trong số liệu.`),

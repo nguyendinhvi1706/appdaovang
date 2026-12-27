@@ -47,7 +47,7 @@ ok(wrongMoves('Lạm phát thấp hơn dự báo.', 'Số đơn xin trợ cấp 
 
 // ---------- Câu tả tình hình không có con số ----------
 const NOW = Date.parse('2026-12-08T14:00:00Z') / 1000, frames = (seed: number): Frames => { const m15 = walk(Infinity, 900, seed, { start: Date.parse('2025-10-01T00:00:00Z') / 1000, end: NOW - 900, open: isOpen, price: 4000, vol: 6, trend: 0.06 }); return Object.fromEntries(READ.map((tf) => [tf, tf === '15m' ? m15 : group(m15, tf)])) as Frames; };
-const seen = new Set<string>(), oan: string[] = [], lot: string[] = []; let n = 0;
+const seen = new Set<string>(), loud = new Set<string>(), oan: string[] = [], lot: string[] = []; let n = 0;
 for (let i = 0; i < 40; i++) {
   const a = analyze({ at: NOW, frames: frames(500 + i), macro: null }), trend = a.findings[0].reasons, breaks = a.findings.find((f) => f.id === 'structure')!.reasons, rsi = a.nums.rsiD1, say = (t: string, right: boolean) => { n++; const w = wrongStates(t, a); if (right && w.length) oan.push(`${t} (${w.join(', ')})`); if (!right && !w.length) lot.push(t); };
   for (const [k, name] of [[1, 'Khung ngày'], [2, 'Khung 4 giờ'], [3, 'Khung 1 giờ']] as const) {
@@ -58,6 +58,22 @@ for (let i = 0; i < 40; i++) {
   const at = (k: number) => trend[k].text.match(/giá (trên|dưới) cả hai/)?.[1];
   for (const d of ['trên', 'dưới']) for (const h of ['trên', 'dưới']) say(`Giá đang ${d} EMA50 và EMA200 ngày, và ${h} EMA20, EMA50 khung 4 giờ.`, at(1) === d && at(2) === h);
   say('RSI ngày cho thấy bên mua mạnh hơn.', rsi >= 55); say('RSI ngày cho thấy bên bán đang mạnh hơn.', rsi <= 45); say('RSI ngày đã vào vùng quá mua.', rsi >= 70); say('RSI ngày đang quá bán.', rsi <= 30); say('RSI ngày chưa vào vùng quá mua.', true); say('Lực bán ở khung 4 giờ mạnh lên.', true);
+  // Nói quá: "mạnh", "tăng vọt", "áp đảo" chỉ được dùng khi số liệu mạnh thật
+  const pace = a.findings.find((f) => f.id === 'momentum')!, usual = (a.nums.atrD1 / a.price) * 340, big = (d: 1 | -1) => (d > 0 ? rsi >= 65 : rsi <= 35) || d * a.nums.ret20 >= usual || (pace.level === 'CAO' && pace.lean === d);
+  loud.add(`${big(1)}${big(-1)}`);
+  say('RSI ngày cho thấy áp lực bán.', rsi <= 45); say('RSI ngày {rsiD1} nói rằng lực mua đang có.', rsi >= 55); say('RSI ngày {rsiD1} cho thấy áp lực bán mạnh.', rsi <= 35); say('RSI ngày cho thấy lực mua rất mạnh.', rsi >= 65); say('RSI ngày cho thấy bên mua nhỉnh hơn.', rsi >= 55);
+  say('Vàng đang giảm mạnh.', big(-1)); say('Giá tăng vọt trong tháng qua.', big(1)); say('Vàng lao dốc.', big(-1)); say('Xu hướng bứt phá.', big(1)); say('Phe bán đang áp đảo.', rsi <= 45 && big(-1)); say('Vàng không giảm mạnh.', true); say('Khung 4 giờ có lực tăng mạnh dần.', true);
 }
-ok(seen.size >= 5 && !oan.length, `${n} câu tả vị trí giá, phá đỉnh, phá đáy, RSI ở 40 thị trường: không xử oan${list(oan)}`);
+ok(seen.size >= 5 && loud.size === 4 && !oan.length, `${n} câu tả vị trí giá, phá đỉnh, phá đáy, RSI, mức độ mạnh yếu ở 40 thị trường: không xử oan${list(oan)}`);
 ok(!lot.length, `và câu nào tả sai cũng bị bắt${list(lot)}`);
+
+// ---------- Mức độ của lợi suất và đô la ----------
+const base = analyze({ at: NOW, frames: frames(500), macro: null }), calm = { ...base, nums: { ...base.nums, rsiD1: 43.1, ret20: -1, real10Bp: 9, y2Bp: 18, dxyPct: -0.1 }, findings: base.findings.map((f) => (f.id === 'momentum' ? { ...f, lean: 0 as const, level: 'THAP' as const } : f)) }, wild = { ...calm, nums: { ...calm.nums, real10Bp: -26, y2Bp: -21, dxyPct: -1.4 } };
+const said: [typeof calm, string, boolean][] = [
+  [calm, 'RSI ngày {rsiD1} cho thấy áp lực bán mạnh.', false], [calm, 'RSI ngày {rsiD1} cho thấy bên bán nhỉnh hơn.', true], [calm, 'Vàng đang rơi rất mạnh.', false],
+  [calm, 'Lợi suất thực tăng mạnh.', false], [calm, 'Lợi suất thực tăng nhẹ.', true], [calm, 'Lợi suất 2 năm tăng mạnh, lợi suất thực chỉ nhích lên.', true], [calm, 'Lợi suất 2 năm nhích lên.', false], [calm, 'Lợi suất thực nhích lên, lợi suất 2 năm tăng mạnh.', true], [calm, 'Lợi suất thực tăng mạnh hơn lần trước.', true],
+  [calm, 'Chỉ số đô la giảm nhẹ.', true], [calm, 'Đồng đô la giảm mạnh.', false], [wild, 'Đồng đô la giảm mạnh.', true], [wild, 'Đồng đô la giảm nhẹ.', false], [wild, 'Đồng đô la tăng mạnh.', false], [wild, 'Lợi suất giảm sâu nên có lợi cho vàng.', true], [wild, 'Lợi suất giảm nhẹ.', false],
+  [calm, 'Giá dầu tăng mạnh sau vụ tấn công.', true], [calm, 'Số đơn xin trợ cấp giảm mạnh.', true], [calm, 'Áp lực từ lợi suất khiến vàng bị bán mạnh.', false], [calm, 'Tin lạm phát ra thì vàng bật mạnh.', true],
+];
+const news = 'Vàng bật mạnh sau tin lạm phát.', off = said.filter(([a, t, right]) => right === wrongStates(t, a, news).length > 0).map(([, t]) => t);
+ok(!off.length, `${said.length} câu nói mức độ: nói quá, nói giảm thì bắt, nhắc lại đúng lời của tin thì cho qua${list(off)}`);

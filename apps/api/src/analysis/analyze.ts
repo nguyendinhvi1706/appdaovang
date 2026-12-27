@@ -99,7 +99,7 @@ function readMomentum(h4: Candle[], d1: Candle[], keep: Keep): Finding {
     why: level === 'CAO' ? 'Ít nhất ba trong bốn số đo cùng chiều, không số nào ngược' : level === 'VUA' ? 'Số đo cùng chiều chỉ nhiều hơn một chút' : 'Các số đo triệt tiêu nhau',
     reasons: [
       { lean: run, text: `Vàng ${pct(r20)} sau 20 phiên và ${pct(r60)} sau 60 phiên.` },
-      { lean: speed, text: `RSI ngày ${rsi.toFixed(1)}, ${rsi >= 70 ? 'trong vùng quá mua' : rsi <= 30 ? 'trong vùng quá bán' : speed ? `bên ${speed > 0 ? 'mua' : 'bán'} mạnh hơn` : 'hai bên cân bằng'}.` },
+      { lean: speed, text: `RSI ngày ${rsi.toFixed(1)}, ${rsi >= 70 ? 'trong vùng quá mua' : rsi <= 30 ? 'trong vùng quá bán' : speed ? `bên ${speed > 0 ? 'mua' : 'bán'} ${Math.abs(rsi - 50) >= 15 ? 'mạnh hơn' : 'nhỉnh hơn'}` : 'hai bên cân bằng'}.` },
       { lean: day.lean, text: `Khung ngày: ${day.text}` }, { lean: four.lean, text: `Khung 4 giờ: ${four.text}` },
     ],
   };
