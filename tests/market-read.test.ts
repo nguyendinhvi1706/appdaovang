@@ -59,8 +59,10 @@ ok(with_.level === 'CAO' && !codes(with_).includes('XU_HUONG_VI_MO') && against.
 ok(codes(mixed).includes('LOI_SUAT_DO_LA') && mixed.conflicts.find((c) => c.code === 'LOI_SUAT_DO_LA')!.heavy && step[mixed.level] < step[calm.level], 'lợi suất thực và đô la ngược nhau: mâu thuẫn lớn, hạ mức chắc chắn');
 ok([helps, hurts, mixed].every((a) => numbersMatch(a).result === 'DAT' && onlyDescribes(a).result === 'DAT'), 'lời văn phần vĩ mô cũng chỉ có số thật');
 ok(read(null).findings[3].reasons.length === 1 && read(null).lean === way, 'không có vĩ mô thì vẫn đọc được phần giá');
-const back = many.filter((x) => { const c = codes(x.a), t = lean(x.a, 'trend'); return c.includes('XU_HUONG_DA') !== (t !== 0 && lean(x.a, 'momentum') === -t) || c.includes('XU_HUONG_CAU_TRUC') !== (t !== 0 && lean(x.a, 'structure') === -t); });
-ok(back.length === 0 && many.some((x) => x.a.conflicts.length > 0), 'xu hướng ngược đà hay ngược cấu trúc thì luôn được chỉ ra, không báo thừa');
+const back = many.filter((x) => { const c = codes(x.a), t = lean(x.a, 'trend'); return c.includes('XU_HUONG_DA') !== (t !== 0 && lean(x.a, 'momentum') === -t) || c.includes('XU_HUONG_CAU_TRUC') !== (t !== 0 && lean(x.a, 'structure') === -t) || c.includes('KHUNG_4_GIO') !== (t !== 0 && lean(x.a, 'structure') !== -t && four(x.a)[1] === -t); });
+ok(back.length === 0 && ['XU_HUONG_DA', 'XU_HUONG_CAU_TRUC', 'KHUNG_4_GIO'].every((k) => many.some((x) => codes(x.a).includes(k))), 'xu hướng ngược đà hay ngược cấu trúc thì luôn được chỉ ra, không báo thừa');
+const HEAVY = ['XU_HUONG_DA', 'XU_HUONG_CAU_TRUC', 'LOI_SUAT_DO_LA'];
+ok([...many.map((x) => x.a), mixed].every((a) => a.conflicts.every((c) => c.heavy === HEAVY.includes(c.code))) && codes(mixed).includes('LOI_SUAT_DO_LA'), 'chỉ ba loại mâu thuẫn được hạ mức chắc chắn, các loại khác chỉ để nhắc');
 ok(Object.values(PAST).every((t) => t && !checkSide(t, 0).length && /^(Từ 2013|Lúc giá)/.test(t)), 'câu thống kê đi kèm mâu thuẫn không khuyên vào lệnh');
 
 // ---------- Tin sắp ra ----------

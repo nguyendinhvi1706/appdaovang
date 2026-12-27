@@ -76,7 +76,7 @@ export function Segmented<T extends string>({ label, value, options, onChange }:
 export function Chip({ on, color, onClick, children }: { on: boolean; color: string; onClick: () => void; children: ReactNode }) {
   return (
     <button aria-pressed={on} onClick={onClick}
-      className={`relative min-h-[2.5rem] rounded-lg border px-1 pb-0.5 text-[13px] transition-colors sm:min-w-[5.5rem] sm:px-3 sm:text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${on ? 'border-gray-500 text-gray-100' : 'border-border text-gray-500 hover:text-gray-300'}`}>
+      className={`relative min-h-[2.5rem] rounded-lg border px-1 pb-0.5 text-[13px] transition-colors sm:text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${on ? 'border-gray-500 text-gray-100' : 'border-border text-gray-500 hover:text-gray-300'}`}>
       {children}
       <span className="absolute bottom-1.5 left-1/2 h-0.5 w-4 -translate-x-1/2 rounded" style={{ background: on ? color : 'transparent' }} aria-hidden="true" />
     </button>

@@ -45,7 +45,7 @@ export function analyze(input: AnalysisInput): Analysis {
   const t = buildThesis({ symbol: 'XAUUSD', price, h1: h1.slice(-RECENT), h4: h4.slice(-RECENT), d1: d1.slice(-RECENT), m15: m15.slice(-RECENT), macro, recentTrades: [], balance: null, now: at * 1000 });
 
   const { trend, small, rule } = readTrend(price, h1, h4, d1, at, keep), structure = readStructure(h1, t, keep), { volatility, tight } = readVolatility(price, h1, d1, at, keep);
-  const findings = [trend, readMomentum(h4, d1, keep), structure, readMacro(macro, t, keep), volatility], conflicts = findConflicts({ findings, small, macro, rsiDay: nums.rsiD1, tight });
+  const findings = [trend, readMomentum(h4, d1, keep), structure, readMacro(macro, t, keep), volatility], conflicts = findConflicts({ findings, small, four: structure.reasons[1].lean, macro, rsiDay: nums.rsiD1, tight });
   const sum = total(findings, conflicts, doubts);
   return {
     at, price, ...sum, findings, conflicts, rule, doubts, nums,

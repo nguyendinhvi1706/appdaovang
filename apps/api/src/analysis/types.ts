@@ -7,7 +7,7 @@ export type FindingId = 'trend' | 'momentum' | 'structure' | 'macro' | 'volatili
 export type Finding = { id: FindingId; name: string; lean: Lean; text: string; reasons: { text: string; lean: Lean }[]; level: Level; why: string };
 /** Hai số đo nói ngược nhau. heavy: đủ nặng để hạ mức chắc chắn của cả nhận định. past: những lần trước gặp cảnh này thì sau đó ra sao. */
 export type Conflict = { code: ConflictCode; a: FindingId; b: FindingId; heavy: boolean; text: string; past?: string };
-export type ConflictCode = 'XU_HUONG_DA' | 'XU_HUONG_CAU_TRUC' | 'KHUNG_NHO' | 'XU_HUONG_VI_MO' | 'LOI_SUAT_DO_LA' | 'QUA_MUA' | 'QUA_BAN' | 'CO_HEP';
+export type ConflictCode = 'XU_HUONG_DA' | 'XU_HUONG_CAU_TRUC' | 'KHUNG_4_GIO' | 'KHUNG_NHO' | 'XU_HUONG_VI_MO' | 'LOI_SUAT_DO_LA' | 'QUA_MUA' | 'QUA_BAN' | 'CO_HEP';
 
 export type Analysis = {
   /** Giây UTC. Mọi số liệu tính tới lúc này, không dùng nến nào đóng sau nó. */

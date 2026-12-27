@@ -96,7 +96,7 @@ function Board({ view, onChange, status, spot }: { view: { tf: Tf; on: Shown }; 
   return (
     <section aria-label="Biểu đồ" className="space-y-3">
       <Segmented label="Khung giờ" value={tf} options={TFS} onChange={(v) => onChange({ tf: v, on })} />
-      <div className="grid grid-cols-5 gap-1.5 sm:flex" role="group" aria-label="Chỉ báo">
+      <div className="grid max-w-xl grid-cols-5 gap-1.5" role="group" aria-label="Chỉ báo">
         {CHIPS.map(([k, text, color]) => <Chip key={k} on={on[k]} color={color} onClick={() => onChange({ tf, on: { ...on, [k]: !on[k] } })}>{text}</Chip>)}
       </div>
       <div className="card relative overflow-hidden !p-0">

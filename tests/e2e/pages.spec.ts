@@ -21,6 +21,12 @@ for (const path of pages) {
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     await page.waitForTimeout(200);
     await sane(page);
+    // Cửa sổ hẹp trên máy tính: menu vẫn còn bên trái nên phần nội dung hẹp hơn cả cỡ màn hình
+    if (!page.viewportSize() || page.viewportSize()!.width > 1000) for (const width of [1200, 1024, 800]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.waitForTimeout(150);
+      await sane(page);
+    }
     expect(errors).toEqual([]);
   });
 }

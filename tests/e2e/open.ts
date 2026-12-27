@@ -39,7 +39,14 @@ export async function sane(page: Page) {
     // Nút hay ô nhập bị cắt mất một phần, trừ khi nằm trong khung cố ý cho cuộn ngang
     const scrolls = (e: Element | null): boolean => !!e && e.tagName !== 'MAIN' && (/auto|scroll/.test(getComputedStyle(e).overflowX) || scrolls(e.parentElement));
     const cut = [...document.querySelectorAll('button, a, input, select, textarea')].find((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && (r.right > w + 1 || r.left < -1) && !scrolls(e.parentElement); });
-    return cut ? `bị cắt: ${name(cut)}` : null;
+    if (cut) return `bị cắt: ${name(cut)}`;
+    // Nút lòi ra khỏi khung chứa nó, tức là đang đè lên phần bên cạnh. Bỏ qua những thứ cố ý nằm chồng lên trang.
+    const floats = (e: Element | null): boolean => !!e && e.tagName !== 'MAIN' && (/absolute|fixed|sticky/.test(getComputedStyle(e).position) || floats(e.parentElement));
+    const over = [...document.querySelectorAll('main button, main a, main input, main select, main textarea')].find((e) => {
+      const r = e.getBoundingClientRect(), box = e.closest('section, .card, li, form, header') ?? e.parentElement!, b = box.getBoundingClientRect();
+      return box !== e && r.width > 0 && b.width > 0 && r.right > b.right + 1 && !scrolls(e.parentElement) && !floats(e);
+    });
+    return over ? `lòi ra khỏi khung: ${name(over)}` : null;
   });
   expect(wide, 'trang bị tràn ngang').toBeNull();
   const text = await page.evaluate(() => document.body.innerText);

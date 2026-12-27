@@ -82,7 +82,7 @@ export function Findings({ findings, open, onToggle }: { findings: Finding[]; op
 
 export function Conflicts({ a }: { a: Analysis }) {
   return (
-    <Panel title="Chỗ các số đo ngược nhau" icon="split">
+    <Panel title="Chỗ các nhận định ngược nhau" icon="split">
       {a.conflicts.length ? (
         <ul className="-my-1 divide-y divide-border">
           {a.conflicts.map((c) => (
@@ -92,7 +92,7 @@ export function Conflicts({ a }: { a: Analysis }) {
             </li>
           ))}
         </ul>
-      ) : <p className="py-1 text-sm text-gray-400">Lượt này không có số đo nào ngược nhau.</p>}
+      ) : <p className="py-1 text-sm text-gray-400">Lượt này không có nhận định nào ngược nhau.</p>}
     </Panel>
   );
 }

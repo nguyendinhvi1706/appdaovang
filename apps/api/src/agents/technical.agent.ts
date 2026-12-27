@@ -6,9 +6,9 @@ import type { DataOut } from './data.agent';
 /** Đọc xu hướng, động lượng, cấu trúc, biến động và vĩ mô, chỉ ra chỗ mâu thuẫn. Toàn bộ phép tính nằm ở analysis/. */
 export class TechnicalAgent implements Agent<DataOut, Analysis> {
   readonly id = 'technical' as const;
-  readonly version = '1';
+  readonly version = '2';
   readonly name = 'Phân tích';
-  readonly task = 'Đọc xu hướng, động lượng, cấu trúc, vĩ mô và biến động, rồi chỉ ra chỗ các số đo ngược nhau.';
+  readonly task = 'Đọc xu hướng, động lượng, cấu trúc, vĩ mô và biến động, rồi chỉ ra chỗ chúng ngược nhau.';
   readonly limits = { timeoutMs: 10_000, maxCalls: 0, maxTokens: 0, retries: 1 };
 
   async run(input: DataOut): Promise<AgentResult<Analysis>> {

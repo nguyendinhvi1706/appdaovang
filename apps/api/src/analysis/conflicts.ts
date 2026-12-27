@@ -4,12 +4,16 @@ import type { Conflict, ConflictCode, Finding, FindingId, Lean } from './types';
 
 const word = (l: number) => (l > 0 ? 'tăng' : 'giảm');
 
-/** Những chỗ các số đo nói ngược nhau. Phải nói ra, vì đó là lúc nhận định dễ đổi nhất. */
-export function findConflicts(p: { findings: Finding[]; small: Lean; macro: MacroSnapshot | null; rsiDay: number; tight: boolean }): Conflict[] {
+/**
+ * Những chỗ các nhận định ngược nhau. Phải nói ra, vì đó là lúc nhận định chung dễ đổi nhất.
+ * small: chiều chung của EMA khung 4 giờ và 1 giờ. four: chiều của cú phá đỉnh đáy gần nhất trên khung 4 giờ.
+ */
+export function findConflicts(p: { findings: Finding[]; small: Lean; four: Lean; macro: MacroSnapshot | null; rsiDay: number; tight: boolean }): Conflict[] {
   const [trend, momentum, structure, macro] = (['trend', 'momentum', 'structure', 'macro'] as const).map((id) => p.findings.find((f) => f.id === id)!.lean), out: Conflict[] = [];
   const add = (code: ConflictCode, a: FindingId, b: FindingId, heavy: boolean, text: string) => out.push({ code, a, b, heavy, text, past: PAST[code] });
   if (trend && momentum === -trend) add('XU_HUONG_DA', 'trend', 'momentum', true, `Xu hướng lớn ${word(trend)} nhưng đà đang nghiêng ${word(momentum)}.`);
   if (trend && structure === -trend) add('XU_HUONG_CAU_TRUC', 'trend', 'structure', true, `Xu hướng lớn ${word(trend)} nhưng khung 4 giờ đã phá ${trend > 0 ? 'đáy' : 'đỉnh'} và đang ${word(structure)}.`);
+  else if (trend && p.four === -trend) add('KHUNG_4_GIO', 'trend', 'structure', false, `Khung 4 giờ đã phá ${trend > 0 ? 'đáy' : 'đỉnh'} và đang ${word(p.four)}, còn xu hướng lớn và cấu trúc khung ngày vẫn ${word(trend)}.`);
   else if (trend && p.small === -trend) add('KHUNG_NHO', 'trend', 'structure', false, `Khung nhỏ đang ${word(p.small)} ngược khung ngày.`);
   if (trend && macro === -trend) add('XU_HUONG_VI_MO', 'trend', 'macro', false, `Giá đang ${word(trend)} trong khi lợi suất và đô la ${macro > 0 ? 'có lợi' : 'bất lợi'} cho vàng, tức là giá đang chạy vì lý do khác.`);
   const real = p.macro?.rates.real10?.change5dBp, dx = p.macro?.dxy, usd = dx?.fallback ? null : dx?.change5dPct;
