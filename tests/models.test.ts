@@ -152,6 +152,6 @@ const pick = (o: any, id: string, version: string) => o.models.find((m: any) => 
 
   // ---------- Ranh giới ----------
   const reached = reach(['evaluation/evaluation.module.ts', 'evaluation/evaluation.controller.ts', 'evaluation/evaluation.service.ts', 'evaluation/evaluate.ts']), files = reached.filter((f) => f.startsWith('evaluation/')), bad2 = reached.filter((f) => TRADING.test(f) || f.startsWith('agents/') || f === 'ai/llm.ts');
-  ok(files.length === 17 && !bad2.length, `phần chấm mô hình đi hết ${reached.length} file mà không gặp bot, tài khoản MT5, sổ lệnh, Telegram hay AI${bad2.length ? `: ${bad2.join(', ')}` : ''}`);
+  ok(files.length === 18 && !bad2.length, `phần chấm mô hình đi hết ${reached.length} file mà không gặp bot, tài khoản MT5, sổ lệnh, Telegram hay AI${bad2.length ? `: ${bad2.join(', ')}` : ''}`);
   ok(!files.some((f) => /\bfetch\(|https?:\/\/[a-z]/i.test(codeOf(f))), 'và không tự gọi mạng');
 })();

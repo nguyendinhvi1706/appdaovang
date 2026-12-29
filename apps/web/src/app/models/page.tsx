@@ -25,7 +25,7 @@ export default function ModelsPage() {
         <div className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="min-w-0 space-y-4">
             <section className="card" aria-label="Dự báo phiên tới">
-              <Loaded load={load} skeleton={<Blank />} empty={(d) => !d.next && (d.held ? `Mô hình đang dùng ${d.held === 'KEM' ? 'không còn hơn cách đoán đơn giản' : 'có dấu hiệu nhìn trước tương lai'} nên không hiện dự báo. Xem lý do ở bảng điểm bên dưới.` : 'Chưa dự báo được vì kho nến chưa sẵn sàng. App sẽ tự thử lại.')}>{(d) => <Next f={d.next!} now={d.now} />}</Loaded>
+              <Loaded load={load} skeleton={<Blank />} empty={(d) => !d.next && (d.held ? `Mô hình đang dùng ${d.held === 'LECH' ? 'chạy thật kém hẳn cách đoán đơn giản' : d.held === 'KEM' ? 'không còn hơn cách đoán đơn giản' : 'có dấu hiệu nhìn trước tương lai'} nên không hiện dự báo. Xem lý do ở bảng điểm bên dưới.` : 'Chưa dự báo được vì kho nến chưa sẵn sàng. App sẽ tự thử lại.')}>{(d) => <Next f={d.next!} now={d.now} />}</Loaded>
               {o?.live && <Live live={o.live} />}
             </section>
             {o?.models.map((m) => <Group key={m.id} m={m} o={o} />)}

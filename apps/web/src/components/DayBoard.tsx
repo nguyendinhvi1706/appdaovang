@@ -61,7 +61,7 @@ const Now = ({ now }: { now: number }) => <li className="my-1.5 flex items-cente
 /** Từng phần của app đang chạy tốt hay có gì cần xem */
 export function DayStatus({ load, className = '' }: { load: Load<Board>; className?: string }) {
   return (
-    <Panel title="Tình trạng app" icon="pulse" side={<Link href="/market" className={link}>Dữ liệu</Link>} className={className}>
+    <Panel title="Tình trạng app" icon="pulse" side={<Link href="/monitor" className={link}>Giám sát</Link>} className={className}>
       <Loaded load={load}>
         {({ status }) => (
           <dl className="space-y-2.5 text-sm">

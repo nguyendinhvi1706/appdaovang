@@ -158,11 +158,10 @@ export class EvaluationService implements OnApplicationBootstrap, OnModuleDestro
     if (closed.length && closed[closed.length - 1].day === last) this.near = { key, closed }; // phiên vừa đóng chưa đủ nến thì lần sau đọc lại
     return closed;
   }
-  /** held: mô hình đang dùng bị chặn hoặc không đạt, nên không được hiện con số nó đoán */
-  private async forecast(): Promise<{ next: Forecast | null; live: Live | null; held: Verdict | null }> {
-    const k = this.kept.get(keyOf(ACTIVE)), verdict = k && judge({ ...k.body, rows: [] } as unknown as Scored, this.opens(ACTIVE.id)).verdict, held = verdict === 'BI_CHAN' || verdict === 'KEM' ? verdict : null;
-    const closed = await this.closed();
-    return closed.length ? { next: held ? null : forecastOf(closed, Date.now() / 1000, await this.data.running()), live: liveOf(closed), held } : { next: null, live: null, held };
+  /** held: mô hình đang dùng bị chặn, không đạt, hoặc chạy thật kém hẳn cách đơn giản (LECH), nên không được hiện con số nó đoán */
+  private async forecast(): Promise<{ next: Forecast | null; live: Live | null; held: Verdict | 'LECH' | null }> {
+    const closed = await this.closed(), live = closed.length ? liveOf(closed) : null, held = this.heldBy(this.verdict(), live);
+    return { next: held || !live ? null : forecastOf(closed, Date.now() / 1000, await this.data.running()), live, held };
   }
 
   // ---------- Cho giao diện ----------
@@ -179,6 +178,14 @@ export class EvaluationService implements OnApplicationBootstrap, OnModuleDestro
       }),
     };
   }
+  /** Mô hình đang dùng còn tin được không, cho phần giám sát */
+  async watch(): Promise<{ held: Verdict | 'LECH' | null; live: Live | null }> {
+    await this.restore();
+    const verdict = this.verdict(), closed = await this.closed(), live = closed.length ? liveOf(closed) : null;
+    return { live, held: this.heldBy(verdict, live) };
+  }
+  private verdict() { const k = this.kept.get(keyOf(ACTIVE)); return k && judge({ ...k.body, rows: [] } as unknown as Scored, this.opens(ACTIVE.id)).verdict; }
+  private heldBy(v: Verdict | undefined, live: Live | null) { return v === 'BI_CHAN' || v === 'KEM' ? v : live?.brake.stop ? ('LECH' as const) : null; }
   private view(m: Model, opens: number) {
     const k = this.kept.get(keyOf(m)), base = { version: m.version, how: m.how, tried: m.tried, born: m.born, active: m === ACTIVE || m.kind === 'LUAT' };
     if (!k) return { ...base, score: null };

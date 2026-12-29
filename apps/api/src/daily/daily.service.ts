@@ -294,6 +294,9 @@ export class DailyService implements OnModuleInit {
     return { capital, from, riskPct: p.riskPct, ...lotFor(capital, p.riskPct, dist) };
   }
 
+  /** Luật có đang bị phanh không, cho phần giám sát */
+  async brake() { const rs = (await this.load()).trades.map((x) => x.r); return { n: rs.length, min: MIN_JUDGE, ...judge(rs) }; }
+
   // ---------- Màn hình "Hôm nay" ----------
   async today(userId: string) {
     const now = Math.floor(Date.now() / 1000), t = ny(now), store = await this.load();

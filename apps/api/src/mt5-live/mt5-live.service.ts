@@ -4,7 +4,7 @@ import {
 import { createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { TelegramService } from '../telegram/telegram.service';
-import { cleanHistory, cleanLive, cleanLogin, dayLossPct, LiveData, LiveHistory } from './mt5-live.types';
+import { cleanHistory, cleanLive, cleanLogin, dayLossPct, LiveData, LiveHistory, slump } from './mt5-live.types';
 
 type Link = { userId: string; keyHash: string; lossPct: number; offlineAlert: boolean };
 type Acc = {
@@ -169,6 +169,17 @@ export class Mt5LiveService implements OnModuleInit, OnModuleDestroy {
         .sort((a, b) => b.seenAt - a.seenAt || a.login.localeCompare(b.login))
         .map((a) => ({ ...a.data, online: now - a.seenAt < ONLINE_MS, ageSec: Math.round((now - a.seenAt) / 1000), historyAt: a.historyAt })),
     };
+  }
+
+  /** Mỗi tài khoản đang thấp hơn đỉnh bao nhiêu phần trăm. Không đưa userId thì trả các tài khoản đang gửi số liệu, chỉ đọc RAM. */
+  async slumps(userId?: string) {
+    const out: { userId: string; login: string; demo: boolean; pct: number; at: number }[] = [];
+    if (userId) await this.state(userId);
+    for (const [id, p] of userId ? [[userId, this.users.get(userId)!] as const] : this.users) {
+      const st = await p.catch(() => null);
+      for (const a of st?.accs.values() ?? []) if (userId || Date.now() - a.seenAt < 3600_000) out.push({ userId: id, login: a.login, demo: a.data.demo, pct: slump(a.data, a.history), at: Math.floor(a.seenAt / 1000) });
+    }
+    return out;
   }
 
   async history(userId: string, login: string) {

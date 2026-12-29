@@ -16,6 +16,7 @@ export function DayReport({ load, className = '' }: { load: Load<Board>; classNa
       <Loaded load={load} skeleton={<Blank />}>
         {(b) => (
           <>
+            {b.doubt && <p role="status" className="mb-3 text-sm leading-relaxed text-amber-300">{b.doubt}</p>}
             {b.report ? <Body r={b.report.body} measured={b.measured} main />
               : <><h2 className="text-lg font-semibold">Báo cáo</h2><p className="mt-1 text-sm leading-relaxed text-gray-400">{b.running ? 'Bản đầu tiên đang được viết.' : b.off ? 'Agent đang tắt nên chưa có báo cáo nào.' : 'Chưa có báo cáo nào. Bản đầu tiên tự viết sau khi máy chủ khởi động khoảng một phút rưỡi.'}</p></>}
             <p className="mt-3 flex flex-wrap items-center justify-between gap-x-4 border-t border-border pt-2 text-sm text-gray-400">
@@ -31,7 +32,7 @@ export function DayReport({ load, className = '' }: { load: Load<Board>; classNa
 const Blank = () => <div className="space-y-4"><Skeleton className="h-4 w-1/2" /><Skeleton className="h-8 w-3/5" /><Skeleton className="h-14" /><Skeleton /><Skeleton /><Skeleton className="h-4 w-4/5" /></div>;
 
 /** Nội dung một báo cáo, dùng cho cả bản mới nhất lẫn bản cũ mở ra xem lại */
-function Body({ r, measured, main }: { r: Report; measured: Measured; main?: boolean }) {
+export function Body({ r, measured, main }: { r: Report; measured?: Measured; main?: boolean }) {
   const [lead, ...rest] = r.parts;
   return (
     <div className="space-y-4">
@@ -62,7 +63,7 @@ function Body({ r, measured, main }: { r: Report; measured: Measured; main?: boo
       <footer className="border-t border-border pt-3 text-sm leading-relaxed text-gray-400">
         {r.missing.length > 0 && <p className="mb-1 text-amber-300">Bản này thiếu phần {r.missing.join(' và ')}.</p>}
         <p>{r.by === 'AI' ? 'AI viết lời, app đã soát từng con số và từng nguồn trước khi cho hiện.' : `Code viết thay AI${r.reason ? `, vì ${r.reason}` : ''}.`}</p>
-        {main && <NotSignal measured={measured} />}
+        {main && measured && <NotSignal measured={measured} />}
       </footer>
     </div>
   );
@@ -105,6 +106,7 @@ export function OlderReports({ load, className = '' }: { load: Load<Board>; clas
           </ul>
         )}
       </Loaded>
+      <Link href="/history" className="-mb-2 mt-1 flex min-h-[2.75rem] items-center border-t border-border text-sm text-accent underline-offset-4 hover:underline">Xem mọi báo cáo và tỷ lệ đúng</Link>
     </Panel>
   );
 }

@@ -22,7 +22,7 @@ export type Forecast = {
   usd: number; low: number; high: number; adr: number; done: number | null; why: string; waiting: boolean; recent: Day[];
 };
 export type Overview = {
-  now: number; next: Forecast | null; held: VerdictId | null; live: { from: string; n: number; mine: number | null; adr: number | null; by: { version: string; mae: number }[] } | null;
+  now: number; next: Forecast | null; held: VerdictId | 'LECH' | null; live: { from: string; n: number; mine: number | null; adr: number | null; by: { version: string; mae: number }[] } | null;
   job: { by: 'TU_DONG' | 'TAY'; startedAt: number; part: number } | null; error: string | null; manual: { used: number; limit: number; no: string | null };
   data: { hash: string; from: string; to: string; sessions: number } | null; self: { of: number; caught: number } | null;
   splits: { id: string; name: string; from: string; to: string }[]; gap: number; models: ModelGroup[];

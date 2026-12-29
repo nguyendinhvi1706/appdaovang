@@ -1,8 +1,7 @@
+import { csv as lines } from '../common/csv';
 import type { Row } from './score';
 import { dateOf } from './world';
 
-const cell = (x: unknown) => { const s = x == null ? '' : String(x); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-const lines = (head: string[], rows: unknown[][]) => [head, ...rows].map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
 const WHY: Record<string, string> = { SL: 'cat lo', GIO: 'het phien' };
 
 /** Tên cột không dấu để mở bằng chương trình nào cũng đúng chữ. Các bản nằm cạnh nhau trên cùng một phiên, nên so được ngay trong bảng tính. */

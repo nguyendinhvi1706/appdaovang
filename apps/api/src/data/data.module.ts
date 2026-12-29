@@ -10,6 +10,6 @@ import { CandleStore } from './store';
   imports: [MarketModule, ComputeModule],
   controllers: [DataController],
   providers: [DataService, CandleStore, IncidentLog],
-  exports: [DataService],
+  exports: [DataService, IncidentLog],
 })
 export class DataModule {}

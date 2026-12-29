@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
-/** capital 0 = lấy theo tài khoản MT5 đang nối. lab = nhận cả tín hiệu SMC/SK/ICT (đã trượt kiểm định). */
-export type Prefs = { capital: number; riskPct: number; lab: boolean };
-const DEFAULTS: Prefs = { capital: 0, riskPct: 0.5, lab: false };
+/** capital 0 = lấy theo tài khoản MT5 đang nối. lab = nhận cả tín hiệu SMC/SK/ICT (đã trượt kiểm định). alerts = nhận tin Telegram khi app có sự cố. */
+export type Prefs = { capital: number; riskPct: number; lab: boolean; alerts: boolean };
+const DEFAULTS: Prefs = { capital: 0, riskPct: 0.5, lab: false, alerts: true };
 
 @Injectable()
 export class PrefsService {

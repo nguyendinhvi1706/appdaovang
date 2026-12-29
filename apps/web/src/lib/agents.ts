@@ -42,7 +42,7 @@ export type SavedReport = { id: string; createdAt: string; verdict: Verdict; cal
 export type EventRow = { t: number; name: string; title: string; high: boolean; forecast: string | null; previous: string | null; actual: string | null };
 /** Phần báo cáo, lịch tin và tình trạng của trang Hôm nay */
 export type Board = {
-  now: number; off: boolean; running: string | null; next: number | null; measured: Measured; report: SavedReport | null; older: (Pick<Report, 'at' | 'price' | 'title' | 'lean' | 'level' | 'by'> & { id: string; createdAt: string })[];
+  now: number; off: boolean; running: string | null; next: number | null; measured: Measured; /** Lời nhắc khi phần nhận định đang bị phanh */ doubt?: string | null; report: SavedReport | null; older: (Pick<Report, 'at' | 'price' | 'title' | 'lean' | 'level' | 'by'> & { id: string; createdAt: string })[];
   events: { rows: EventRow[]; stale: boolean } | null; status: { id: string; name: string; tone: Tone; text: string }[];
 };
 

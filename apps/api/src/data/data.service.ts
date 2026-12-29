@@ -8,13 +8,15 @@ import { Block, STORED, Stored } from './block';
 import { currentOrNext, DAY, dayOf, dayStart, dayText, holiday, isOpen, lastClosed, session } from './calendar';
 import { closedBy, Frames, group, READ, STEP, Tf } from './frames';
 import type { Packs, PartReport } from './history';
-import { IncidentLog } from './incidents';
+import { IncidentLog, isData } from './incidents';
 import { compare, inspect, Inspection, lateBy } from './quality';
 import { download, PARTS } from './sources';
 import { CandleStore, SYMBOL } from './store';
 import { chartOf, dayProblem, Row, rowOf, WARM } from './view';
 
 const LOAD = 'data:load', NIGHT = 'data:night', OFF = 'data:off', VERSION = 1;
+/** Dưới mức này thì số liệu của năm phiên gần nhất bị coi là kém */
+export const POOR = 95;
 const RETRY = 30 * 60, CHECK_EVERY = 30 * 60, LATE = 15 * 60;
 /** Dùng quá mức này thì trang Thị trường lấy giá thưa lại, chừa lượt gọi cho luật phiên Mỹ */
 const TD_SAVE = 550;
@@ -198,6 +200,10 @@ export class DataService implements OnApplicationBootstrap, OnModuleDestroy {
   private async check(now: number) {
     const f = await this.live(now), last = f.bars[f.bars.length - 1], q: any = await this.market.quote(SYMBOL).catch(() => null);
     const late = last ? lateBy(last.time, STEP['5m'], now) : Infinity, tell = (code: string, level: 'INFO' | 'CANH_BAO', source: string, text: string) => this.incidents.report({ key: code, code, level, source, text });
+    const good = f.error ? null : await this.quality(now).catch(() => null);
+    if (good?.score != null) {
+      if (good.score < POOR) await tell('chat-luong', 'CANH_BAO', 'Kho nến', `Năm phiên gần nhất chỉ đủ và sạch dưới ${POOR}%, các phép tính có thể sai.`); else await this.incidents.clear('chat-luong');
+    }
     if (f.error) await tell('nguon:loi', 'CANH_BAO', 'Twelve Data', 'Không lấy được nến từ Twelve Data.');
     else {
       await this.incidents.clear('nguon:loi');
@@ -336,7 +342,7 @@ export class DataService implements OnApplicationBootstrap, OnModuleDestroy {
   async status() {
     const now = Math.floor(Date.now() / 1000), stored = await this.usable();
     const [f, q, quality, events, d1, frames] = await Promise.all([
-      this.live(now), this.market.quote(SYMBOL).catch(() => null) as Promise<any>, this.quality(now).catch(() => null), this.incidents.recent(), this.recent('1d', 3).then((r) => r.bars, () => [] as Candle[]),
+      this.live(now), this.market.quote(SYMBOL).catch(() => null) as Promise<any>, this.quality(now).catch(() => null), this.incidents.recent(12, isData), this.recent('1d', 3).then((r) => r.bars, () => [] as Candle[]),
       stored ? Promise.all(STORED.map(async (tf) => ({ tf, ...(await this.store.extent(tf))! }))) : [],
     ]);
     const last = f.bars[f.bars.length - 1]?.time ?? frames[0]?.to ?? null, late = last ? lateBy(last, STEP['5m'], now) : null;
@@ -354,7 +360,7 @@ export class DataService implements OnApplicationBootstrap, OnModuleDestroy {
 
   /** Sự cố giá còn đang mở trong một ngày qua, null nếu không có. Sổ sự cố nằm trong RAM nên hỏi thường xuyên cũng không đánh thức database. */
   async trouble(): Promise<string | null> {
-    const open = (await this.incidents.recent()).find((e) => !e.resolvedAt && e.level !== 'INFO' && Date.now() - +e.lastAt < DAY * 1000);
+    const open = (await this.incidents.recent(12, isData)).find((e) => !e.resolvedAt && e.level !== 'INFO' && Date.now() - +e.lastAt < DAY * 1000);
     return open?.text ?? null;
   }
 

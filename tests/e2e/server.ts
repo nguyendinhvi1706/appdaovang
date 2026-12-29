@@ -115,5 +115,6 @@ globalThis.fetch = (async (input: any, o?: RequestInit) => {
   // Kho nến ở đây chỉ dài hơn hai năm nên ba tập học, xác thực, kiểm thử cũng phải ngắn lại
   need('./dist/evaluation/split.js').SPLITS.splice(0, 3, { id: 'hoc', name: 'Học', from: '2024-06-24', to: '2025-10-31' }, { id: 'xac-thuc', name: 'Xác thực', from: '2025-11-03', to: '2026-03-31' }, { id: 'kiem-thu', name: 'Kiểm thử', from: '2026-04-01', to: '2026-12-03' });
   need('./dist/evaluation/evaluation.service.js').EvaluationService.prototype.onApplicationBootstrap = function () { this.timers = [setInterval(() => { this.wait = 0; this.tick().catch(console.error); }, 1000)]; }; // kho chưa nạp xong thì hỏi lại ngay, đừng đợi 5 phút
+  for (const [file, name] of [['agents/history.service.js', 'HistoryService'], ['monitor/monitor.service.js', 'MonitorService']]) need(`./dist/${file}`)[name].prototype.onApplicationBootstrap = function () { this.timers = [setInterval(() => this.tick().catch(console.error), 1000)]; };
   need('./dist/main.js');
 })().catch((e) => { console.error(e); process.exit(1); });

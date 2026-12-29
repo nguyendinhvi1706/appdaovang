@@ -16,7 +16,7 @@ export function fakeDb() {
       upsert: async ({ where, create }: any) => { write(); settings.set(where.key, create.value); },
     },
     healthEvent: {
-      findMany: async ({ take }: any) => { up(); return [...events].sort((a, b) => +b.lastAt - +a.lastAt).slice(0, take).map((r) => ({ ...r })); },
+      findMany: async ({ take, where }: any) => { up(); st.reads++; return events.filter((e) => !where || e.resolvedAt === where.resolvedAt).sort((a, b) => +b.lastAt - +a.lastAt).slice(0, take).map((r) => ({ ...r })); },
       create: async ({ data }: any) => { write(); const now = new Date(Date.now()), r = { id: `e${++id}`, count: 1, firstAt: now, lastAt: now, resolvedAt: null, ...data }; events.push(r); return { ...r }; },
       update: async ({ where, data }: any) => { write(); return Object.assign(events.find((e) => e.id === where.id), data); },
       deleteMany: async () => { write(); },
@@ -46,10 +46,13 @@ export function fakeDb() {
   const reports: any[] = [], versions: any[] = [], withVersion = (r: any) => (r ? { ...r, version: versions.find((v) => v.id === r.versionId) } : null);
   prisma.modelVersion = { upsert: async ({ where: { name_version_model_hash: k }, create }: any) => { write(); let v = versions.find((x) => ['name', 'version', 'model', 'hash'].every((f) => x[f] === k[f])); if (!v) versions.push((v = { id: `v${++id}`, ...create })); return { ...v }; } };
   prisma.analysisReport = {
-    findMany: async ({ take }: any) => { up(); st.reads++; return [...reports].sort((a, b) => +b.createdAt - +a.createdAt).slice(0, take).map(withVersion); },
+    findMany: async ({ take, select }: any) => { up(); st.reads++; return [...reports].sort((a, b) => +b.createdAt - +a.createdAt).slice(0, take).map(withVersion).map((r) => (select ? Object.fromEntries(Object.keys(select).map((k) => [k, r[k] ?? null])) : r)); },
+    update: async ({ where, data }: any) => { write(); return Object.assign(reports.find((r) => r.id === where.id), data); },
     findUnique: async ({ where }: any) => { up(); st.reads++; return withVersion(reports.find((r) => r.id === where.id)); },
     create: async ({ data }: any) => { write(); if (reports.some((r) => r.id === data.id || r.runId === data.runId)) throw Object.assign(new Error('trùng báo cáo'), { code: 'P2002' }); reports.push({ ...data, body: JSON.parse(JSON.stringify(data.body)) }); return data; },
   };
+  const users: { id: string; telegramChatId: string | null }[] = [];
+  prisma.user = { findMany: async () => { up(); st.reads++; return users.filter((u) => u.telegramChatId).map((u) => ({ ...u })); }, findUnique: async ({ where }: any) => { up(); st.reads++; return users.find((u) => u.id === where.id) ?? null; } };
   // Sổ điểm của các mô hình
   const evals: any[] = [], copy = (x: any) => JSON.parse(JSON.stringify(x)), column = (r: any, select: any) => Object.fromEntries(Object.keys(select).map((k) => [k, k === 'version' ? { ...versions.find((v) => v.id === r.versionId) } : r[k] instanceof Date ? r[k] : copy(r[k])]));
   prisma.evalRun = {
@@ -64,5 +67,5 @@ export function fakeDb() {
   };
   /** Toàn bộ nến trong database, để so hai lần nạp với nhau */
   const dump = () => [...blocks.values()].sort((a, b) => (a.tf + a.start < b.tf + b.start ? -1 : 1)).map((r) => `${r.tf}:${r.start}:${r.n}:${r.first}:${r.last}:${r.data.toString('base64')}`).join('\n');
-  return { prisma, blocks, settings, events, runs, steps, reports, versions, evals, st, dump };
+  return { prisma, blocks, settings, events, users, runs, steps, reports, versions, evals, st, dump };
 }

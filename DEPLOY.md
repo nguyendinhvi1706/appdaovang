@@ -109,6 +109,10 @@ Xem ở trang **Mô hình**, hoặc mục `moHinh` của `/api/health`: `ban` l�
 
 Muốn xoá hẳn thì quay lại bản code cũ rồi chạy các dòng SQL ghi ở đầu file `apps/api/prisma/migrations/20261227110000_eval_runs/migration.sql`.
 
+## Giám sát và lịch sử
+
+Không phải cài gì thêm và không đổi database. Trang Giám sát bắt đầu canh sau khi máy chủ khởi động 4 phút, trang Lịch sử tự chấm báo cáo sau mỗi phiên đóng cửa. Muốn nhận tin sự cố thì nối Telegram, tắt riêng phần này bằng công tắc ở trang Giám sát. Muốn quay về bản trước chỉ cần đưa code cũ lên: những dòng đã ghi thêm vào `HealthEvent` và `AppSetting` không ảnh hưởng gì tới bản cũ.
+
 ## Giữ máy chủ luôn thức
 
 Không phải làm gì thêm. Render miễn phí tắt máy sau 15 phút không có ai gọi, nên máy chủ tự gọi chính nó mỗi 9 phút, và GitHub Actions (`keepalive.yml`) gọi thêm mỗi 10 phút để dự phòng.

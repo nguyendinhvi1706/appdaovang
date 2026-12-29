@@ -89,7 +89,7 @@ Module `apps/api/src/agents` chạy năm agent nối tiếp vào 13:30 và 21:00
 
 Báo cáo hiện ở trang Hôm nay và được lưu trong bảng `AnalysisReport`.
 
-- **AI không được cầm con số nào của app**: `brief.ts` thay mọi con số bằng mã như `{rsiD1}`, AI chép mã, app điền số thật vào sau. Rồi bài được soát ba lớp: `check-text.ts` bắt số lạ, tên lạ, đoán giá, khuyên lệnh; `check-moves.ts` bắt chỗ nói ngược chiều tin gốc hoặc so sai với dự báo; `check-states.ts` bắt chỗ tả sai vị trí giá và chỗ nói quá (RSI 43 mà viết là áp lực bán mạnh). Bài nhồi quá bốn con số hay viết câu quá dài cũng bị trả lại. Bài sai thì bắt viết lại một lần, vẫn sai thì code tự viết. Ý nào về tin tức cũng kèm đường dẫn tới trang gốc.
+- **AI không được cầm con số nào của app**: `brief.ts` thay mọi con số bằng mã như `{rsiD1}`, AI chép mã, app điền số thật vào sau. Rồi bài được soát bốn lớp: `check-text.ts` bắt số lạ, tên lạ, đoán giá, khuyên lệnh; `check-moves.ts` bắt chỗ nói ngược chiều tin gốc hoặc so sai với dự báo; `check-states.ts` bắt chỗ tả sai vị trí giá và chỗ nói quá (RSI 43 mà viết là áp lực bán mạnh); `check-effects.ts` bắt câu viết ngược vai của lợi suất và đô la với vàng. Bài nhồi quá bốn con số hay viết câu quá dài cũng bị trả lại. Bài sai thì bắt viết lại một lần, vẫn sai thì code tự viết. Ý nào về tin tức cũng kèm đường dẫn tới trang gốc.
 - **AI hỏng thì báo cáo vẫn ra**: hết lượt, mất mạng hay trả lời sai mẫu đều rơi về bản do code viết (`byCode` trong `report.ts`). `tests/report-gate.test.ts` diễn lại 30 ngày với AI ngoan, AI cố tình nói dối và AI chết hẳn để canh hai điều trên.
 - **Chỉ một cửa gọi AI** là `brain.ts`: tối đa 15 lần mỗi ngày, và khi nhà cung cấp báo còn từ 10 lượt trở xuống thì nhường hết cho phần hỏi đáp.
 - **Sửa lời dặn AI** trong `prompts.ts` thì phải tăng `PROMPT_VERSION`. Bảng `ModelVersion` ghi lời dặn và model nào đã viết báo cáo nào. Lời dặn đổi thì máy chủ tự viết lại báo cáo đang hiện một lần, vào lúc hôm đó còn đủ ba lượt AI.
@@ -107,6 +107,14 @@ Module `apps/api/src/evaluation` cho mọi mô hình thi trên cùng một kho n
 - **Đếm số lần mở tập kiểm thử** (`judge.ts`): mỗi công thức được xem điểm kiểm thử là một lần, khả năng may rủi được nhân với số lần đó. Luật phiên Mỹ mang sẵn 1.100 lần vì được chọn sau ngần ấy cách thử trên cùng dữ liệu.
 - **Thêm bản mới**: viết một `Forecaster` hay `Rule` rồi thêm vào `MODELS` trong `registry.ts`, máy chủ tự chấm bản nào chưa có điểm. Chỉ được chọn cách làm bằng dữ liệu trước 2023, và phải ghi đã thử bao nhiêu cách vào `tried`. Đừng sửa bản cũ: `tests/evaluation.test.ts` ghim dấu vân tay của từng bản.
 - **Luật phiên Mỹ** được chấm bằng chính các hàm trong `daily/us-open.ts` mà app chạy mỗi ngày, không có bản chép thứ hai.
+
+## Giám sát và lịch sử
+
+`apps/api/src/monitor/` canh sáu chuyện mỗi phút: dữ liệu nến, nguồn giá và tin, AI, lượt phân tích, mô hình, mức sụt vốn của tài khoản MT5. `checks.ts` là hàm thuần quyết định có sự cố hay không và khi nào thì nhắn, `monitor.service.ts` ghi vào bảng `HealthEvent` và gửi Telegram. Mỗi sự cố nhắn đúng một lần, kể cả khi máy chủ khởi động lại; những sự cố đã nhắn nằm ở AppSetting `monitor:sent`. Từ nửa đêm tới 7 giờ sáng chỉ nhắn chuyện nặng. Sự cố của riêng một người có mã bắt đầu bằng `rieng:<mã người dùng>:` và không ai khác đọc được.
+
+Phanh chung nằm ở `evaluation/brake.ts`: từ 20 lần chạy thật trở lên mà kém hơn cách đơn giản tới mức khó đổ cho xui thì ngừng. Mô hình biên độ bị phanh thì giấu dự báo, phần nhận định bị phanh thì báo cáo kèm lời nhắc. Luật phiên Mỹ giữ phanh riêng như cũ.
+
+`agents/score.ts` và `agents/history.service.ts` tự chấm báo cáo: so giá lúc viết với giá đúng giờ đó 1, 3 và 5 phiên sau, ghi vào các cột `ret1`, `ret3`, `ret5`, `outcome` có sẵn của `AnalysisReport`. Mỗi phiên chỉ tính bài đầu tiên. Không có bảng mới.
 
 ## AI Trader
 

@@ -59,6 +59,23 @@ export function cleanHistory(b: any): LiveHistory {
   };
 }
 
+/**
+ * Vốn đang thấp hơn đỉnh bao nhiêu phần trăm, tính trong khoảng 100 ngày EA gửi lên. Tiền nạp rút không tính là lãi hay lỗ, nên nhân dồn
+ * lãi lỗ từng ngày thay vì so hai con số dư.
+ */
+export function slump(d: LiveData, h?: LiveHistory): number {
+  let now = 1, top = 1;
+  for (const [day, pnl, , flow, end] of h?.daily ?? []) {
+    const start = end - pnl - flow;
+    if (d.day && day >= d.day) break;
+    if (start > 0) now *= Math.max(0, 1 + pnl / start);
+    top = Math.max(top, now);
+  }
+  const start = d.balance - d.closedToday;
+  if (start > 0) now *= Math.max(0, d.equity / start);
+  return Math.max(0, (1 - now / Math.max(top, now)) * 100);
+}
+
 /** Lỗ trong ngày theo % vốn đầu ngày (số dương = đang lỗ). Gồm lệnh đã chốt và phần thả nổi. */
 export function dayLossPct(d: LiveData): number {
   const start = d.balance - d.closedToday;

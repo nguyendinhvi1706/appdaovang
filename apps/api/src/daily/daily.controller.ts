@@ -9,6 +9,7 @@ class PrefsDto {
   @IsOptional() @IsNumber() @Min(0) @Max(100_000_000) capital?: number;
   @IsOptional() @IsNumber() @Min(0.1) @Max(2) riskPct?: number;
   @IsOptional() @IsBoolean() lab?: boolean;
+  @IsOptional() @IsBoolean() alerts?: boolean;
 }
 
 @UseGuards(JwtAuthGuard)

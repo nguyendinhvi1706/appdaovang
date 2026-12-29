@@ -14,6 +14,7 @@ import { AgentBrain, DAILY_CALLS } from './brain';
 import { DataAgent } from './data.agent';
 import { Agents, orchestrate, ORDER, RunResult } from './orchestrator';
 import { PROMPT_HASH, PROMPT_VERSION } from './prompts';
+import type { Line } from './history.service';
 import type { Report } from './report';
 import { ReportAgent } from './report.agent';
 import { ResearchAgent } from './research.agent';
@@ -60,6 +61,9 @@ export class AgentsService implements OnApplicationBootstrap, OnModuleDestroy {
   private reports: Kept[] = []; // mới nhất trước
   private week: CalEvent[] | null = null;
   private warming = false;
+  /** Sổ lịch sử gắn vào hai chỗ này: có báo cáo mới thì chép thêm một dòng, và cho biết phần nhận định có đang bị phanh không */
+  onReport: (l: Line) => void = () => {};
+  doubt: () => string | null = () => null;
   readonly brain = new AgentBrain();
   readonly agents: Agents;
 
@@ -159,6 +163,7 @@ export class AgentsService implements OnApplicationBootstrap, OnModuleDestroy {
       const key = { name: 'bao-cao', version: row.version, model: row.model, hash: PROMPT_HASH }, { at, price, lean, level, title, by } = report, { id, createdAt, verdict, calls, tokens } = row;
       const { id: versionId } = await this.prisma.modelVersion.upsert({ where: { name_version_model_hash: key }, create: key, update: {} });
       await this.prisma.analysisReport.create({ data: { id, createdAt, runId: run.id, versionId, by, asOf: new Date(at * 1000), price, lean, level, text: title, verdict, body: report as unknown as Prisma.InputJsonObject, calls, tokens } });
+      this.onReport({ id, createdAt, runId: run.id, by, asOf: new Date(at * 1000), price, lean, level, text: title, verdict, calls, tokens, ret1: null, ret3: null, ret5: null, outcome: null, resolvedAt: null, version: row.version, model: row.model });
     });
   }
   /** Ghi hỏng thì thử lại một lần rồi thôi: kết quả vẫn còn trong RAM, không để nhật ký làm hỏng lượt chạy */
@@ -208,7 +213,7 @@ export class AgentsService implements OnApplicationBootstrap, OnModuleDestroy {
     const now = Math.floor(Date.now() / 1000), macro = this.macro.peek(), [week, incident] = await Promise.all([this.calendar(), this.data.trouble()]);
     return {
       now, off: this.off, running: this.running?.agent ?? null, next: this.off ? null : nextSlot(now), measured: MEASURED,
-      report: this.reports[0] ?? null, older: this.reports.slice(1, 1 + OLDER).map(({ id, createdAt, body: b }) => ({ id, createdAt, at: b.at, price: b.price, title: b.title, lean: b.lean, level: b.level, by: b.by })),
+      doubt: this.doubt(), report: this.reports[0] ?? null, older: this.reports.slice(1, 1 + OLDER).map(({ id, createdAt, body: b }) => ({ id, createdAt, at: b.at, price: b.price, title: b.title, lean: b.lean, level: b.level, by: b.by })),
       events: week && eventRows(week, macro?.surprises ?? [], now),
       status: statusRows({ now, off: this.off, run: this.rows[0], macro, news: this.market.newsStatus(), calls: this.brain.used(), closed: this.brain.closed(), data: this.data.brief(), incident }),
     };
@@ -222,6 +227,21 @@ export class AgentsService implements OnApplicationBootstrap, OnModuleDestroy {
     let timer: NodeJS.Timeout | undefined;
     const got = await Promise.race([this.macro.calendar().catch(() => null), new Promise<null>((r) => { timer = setTimeout(() => r(null), CALENDAR_WAIT); })]).finally(() => clearTimeout(timer));
     return (this.week = got ?? this.week);
+  }
+
+  /** Phần phân tích đang có chuyện gì, null nếu bình thường. Hỏng một lần thì còn lần chạy lại, nên phải hỏng hai lần liền mới nói. */
+  async trouble(): Promise<string | null> {
+    await this.restore();
+    const done = this.rows.filter((r) => r.status !== 'CHAY'), [a, b] = done;
+    if (this.off || !a) return null;
+    if (a.status === 'LOI' && b?.status === 'LOI') return `Các agent hỏng hai lượt liền: ${a.error ? publicError(a.error) : 'không rõ lý do'}.`;
+    return a.verdict === 'CHAN' ? 'Lượt phân tích gần nhất bị chặn vì số liệu không khớp nhau, nên không có báo cáo mới.' : null;
+  }
+  /** Vì sao lúc này AI không viết được báo cáo, null nếu viết được */
+  async mute(): Promise<string | null> {
+    await this.restore();
+    const why = this.brain.closed(), r = this.reports[0], late = r && r.body.by === 'CODE' && Date.now() - +r.createdAt < 26 * 3600_000 && /khoá AI|giới hạn|gọi được AI|quá chậm/.test(r.body.reason ?? '') ? r.body.reason : null;
+    return why ?? late;
   }
 
   /** Một báo cáo cũ */

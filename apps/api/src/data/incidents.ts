@@ -4,10 +4,14 @@ import { PrismaService } from '../prisma/prisma.service';
 export type Incident = { key: string; level: 'INFO' | 'CANH_BAO' | 'NANG'; source: string; code: string; text: string };
 export type Logged = Omit<Incident, 'level'> & { id: string; level: string; count: number; firstAt: Date; lastAt: Date; resolvedAt: Date | null };
 
-const KEEP = 40, REWRITE_MS = 3600_000, FORGET_DAYS = 180;
+/** Sự cố của riêng một người thì mã bắt đầu bằng chữ này và mã người đó, để không ai khác đọc được */
+export const PRIVATE = 'rieng:';
+/** Sự cố của kho nến và nguồn giá, hiện ở trang Thị trường */
+export const isData = (key: string) => /^(kho|nguon|ngay|chat-luong)(:|$)/.test(key);
+const KEEP = 60, REWRITE_MS = 3600_000, FORGET_DAYS = 180;
 
 /**
- * Sổ sự cố dữ liệu. Bản sao nằm trong RAM nên trang Thị trường hỏi liên tục cũng không đánh thức database, và sự cố kéo dài
+ * Sổ sự cố của cả app. Bản sao nằm trong RAM nên trang Thị trường hỏi liên tục cũng không đánh thức database, và sự cố kéo dài
  * thì mỗi giờ mới ghi lại một lần. Ghi hỏng thì chỉ báo trong nhật ký máy chủ, không bao giờ làm hỏng việc đang làm.
  */
 @Injectable()
@@ -18,12 +22,19 @@ export class IncidentLog {
   constructor(private prisma: PrismaService) {}
 
   private load(): Promise<Logged[]> {
-    return (this.rows ??= this.prisma.healthEvent.findMany({ orderBy: { lastAt: 'desc' }, take: KEEP }).catch((e) => { this.rows = null; throw e; }));
+    return (this.rows ??= this.read().catch((e) => { this.rows = null; throw e; }));
+  }
+  /** Sự cố đang mở thì dù cũ mấy cũng phải đọc lên, không thì khởi động lại sẽ tưởng là sự cố mới và báo thêm lần nữa */
+  private async read(): Promise<Logged[]> {
+    const [near, open] = await Promise.all([this.prisma.healthEvent.findMany({ orderBy: { lastAt: 'desc' }, take: KEEP }), this.prisma.healthEvent.findMany({ where: { resolvedAt: null }, orderBy: { lastAt: 'desc' } })]);
+    return [...near, ...open.filter((o) => !near.some((r) => r.id === o.id))];
   }
   private async safe(what: string, fn: () => Promise<unknown>) { try { await fn(); } catch (e: any) { this.log.warn(`${what}: ${e?.message ?? e}`); } }
 
   /** Mới nhất trước. Database lỗi thì coi như chưa có gì. */
-  recent(n = 12): Promise<Logged[]> { return this.load().then((r) => r.slice(0, n), () => []); }
+  recent(n = 12, want: (key: string) => boolean = () => true): Promise<Logged[]> { return this.load().then((r) => r.filter((e) => want(e.key)).slice(0, n), () => []); }
+  /** Mọi sự cố đang mở */
+  open(): Promise<Logged[]> { return this.load().then((r) => r.filter((e) => !e.resolvedAt), () => []); }
 
   /** Đang mở sẵn thì tăng số lần. steady: sự việc đã qua và không đổi nữa (ngày cũ thiếu nến), gặp lại thì thôi. */
   report(e: Incident, steady = false) {
@@ -32,7 +43,7 @@ export class IncidentLog {
       if (!old) {
         this.log.warn(e.text);
         rows.unshift(await this.prisma.healthEvent.create({ data: e }));
-        rows.splice(KEEP);
+        for (let i = rows.length - 1; i >= KEEP; i--) if (rows[i].resolvedAt) rows.splice(i, 1);
         return;
       }
       const same = old.text === e.text && old.level === e.level;
