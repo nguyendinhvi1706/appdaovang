@@ -3,7 +3,7 @@ import { analyze } from '../apps/api/src/analysis/analyze';
 import type { Analysis, FindingId } from '../apps/api/src/analysis/types';
 import { runStep } from '../apps/api/src/agents/agent';
 import { AgentBrain, DAILY_CALLS } from '../apps/api/src/agents/brain';
-import { Code, faults, fill, makeBrief, mask } from '../apps/api/src/agents/brief';
+import { Code, faults, fill, makeBrief, mask, reversed } from '../apps/api/src/agents/brief';
 import { wrongEffects } from '../apps/api/src/agents/check-effects';
 import { adviceIn, forecastIn, junkIn, strangeNames, strangeNumbers, strangePairs } from '../apps/api/src/agents/check-text';
 import type { DataOut } from '../apps/api/src/agents/data.agent';
@@ -132,6 +132,10 @@ ok(!slipped.length, `${lies.length} kiểu viết sai, thử trên 48 tình hu�
 const signed = cases.every(({ a }) => { const b = brief(a), up = a.nums.ret20 > 0; return faults(`Vàng ${up ? 'giảm' : 'tăng'} {ret20} sau 20 phiên vừa rồi.`, b).some((x) => /^Mã \{ret20\} là mức/.test(x)) && !faults(`Vàng ${up ? 'tăng' : 'giảm'} {ret20} sau 20 phiên vừa rồi.`, b).length && faults(`Vàng ${up ? 'tăng' : 'giảm'} {ret20} trong thời gian qua.`, b).length; });
 ok(signed, 'mức thay đổi phải đi với đúng chữ tăng hoặc giảm và đúng số phiên');
 ok(fill('Tăng {real10Bp} điểm cơ bản, tức {ret20}% và {atrD1} USD', new Map<string, any>([['real10Bp', { text: '9 điểm cơ bản' }], ['ret20', { text: '4.2%' }], ['atrD1', { text: '70.3$' }]])) === 'Tăng 9 điểm cơ bản, tức 4.2% và 70.3$', 'AI tự thêm đơn vị thì không bị lặp hai lần');
+
+// "Vàng giảm do đô la mạnh": chữ giảm là của vàng, đừng gán cho đô la
+const upUsd = brief(cases[0].a), blame = (t: string) => reversed(t, upUsd).length > 0;
+ok(cases[0].a.nums.dxyPct > 0 && !blame('Tin đáng nhớ là giá vàng giảm mạnh vào cuối năm do đồng USD mạnh và kỳ vọng Fed tăng lãi suất.') && !blame('Giá vàng giảm vì đồng đô la đi lên.') && blame('Vàng đi ngang vì đồng đô la giảm.') && blame('Đồng đô la giảm do số liệu yếu.'), 'một câu kể cả vàng lẫn đô la: chiều của ai tính cho người đó');
 
 // Lời dặn có một bài mẫu để AI học giọng văn. AI lười mà chép câu nào của bài mẫu thì câu đó phải bị bắt khi không đúng với ngày hôm nay.
 const sample = parseParts(REPORT_PROMPT.slice(REPORT_PROMPT.indexOf('VÍ DỤ VỀ GIỌNG VĂN')).split('\n').slice(1).join('\n'))!, blank = { 'tom-tat': 'Vàng đang ở mức giá {price} lúc này.', gia: 'Các khung được app đọc riêng từng khung một.', 'boi-canh': 'Vĩ mô được app đọc riêng ở phần dưới đây.' };

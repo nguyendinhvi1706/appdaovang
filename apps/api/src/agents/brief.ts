@@ -157,7 +157,7 @@ export function reversed(text: string, b: Pick<Brief, 'ways' | 'lean' | 'level' 
   const out: string[] = [], say = (l: number) => (l > 0 ? 'tăng' : 'giảm');
   for (const line of text.split(/(?<=[.!?])\s+|\n/)) {
     let small: Way | undefined; // khung nhỏ mà câu này đang nói tới
-    for (const raw of line.split(/[.,;:!?()]|(?<!\p{L})(?:nhưng|còn|trong khi|dù|mặc dù|tuy|song|khi|trái lại|ngược lại|và|mà)(?!\p{L})/u)) {
+    for (const raw of line.split(/[.,;:!?()]|(?<!\p{L})(?:nhưng|còn|trong khi|dù|mặc dù|tuy|song|khi|trái lại|ngược lại|và|mà|do|vì|bởi|nhờ|khiến|làm)(?!\p{L})/u)) {
       const s = bare(raw), up = !!s.match(UPS), down = !!s.match(DOWNS), calm = !up && !down && CALM.test(raw);
       small = b.ways.find((w) => /^khung \d/.test(w.name) && w.re.test(s)) ?? small;
       // "Khung 4 giờ vừa phá đỉnh, cho thấy xu hướng tăng": xu hướng ở đây là của khung 4 giờ, không phải xu hướng lớn
