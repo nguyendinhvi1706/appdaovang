@@ -4,7 +4,7 @@ import type { NewsItem } from '../market/news';
 import { tidy } from './check-text';
 
 /** Lời dặn AI. Sửa một chữ ở đây thì phải tăng PROMPT_VERSION, để báo cáo nào do lời dặn nào sinh ra còn tra lại được. */
-export const PROMPT_VERSION = '6';
+export const PROMPT_VERSION = '7';
 
 export const NEWS_PROMPT = `Bạn tóm tắt tin cho người theo dõi vàng ở Việt Nam. Bạn nhận một danh sách tin có đánh số, mỗi tin gồm nguồn, tiêu đề và vài chữ mô tả.
 
@@ -43,6 +43,7 @@ KHÔNG ĐƯỢC
 - Không khuyên mua, bán, chờ hay cẩn thận.
 - Không nhắc sự kiện, người, tổ chức nào không có trong dữ liệu.
 - Không nói khác kết luận và mức chắc chắn của app.
+- Không viết ngược vai của lợi suất và đô la. Hai thứ này đi lên thì bất lợi cho vàng, đi xuống thì có lợi. Đô la tăng ít thì viết "chưa gây áp lực rõ", đừng viết "chưa đủ đẩy vàng lên".
 - Không nói quá. Chỉ viết mạnh, sâu, vọt hay áp đảo khi dữ liệu cũng viết vậy.
 
 CÁCH VIẾT

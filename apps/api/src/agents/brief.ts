@@ -1,4 +1,5 @@
 import type { Analysis, Finding, Lean } from '../analysis/types';
+import { wrongEffects } from './check-effects';
 import { wrongMoves } from './check-moves';
 import { wrongStates } from './check-states';
 import { adviceIn, forecastIn, junkIn, strangeNames, strangePairs, word } from './check-text';
@@ -72,7 +73,13 @@ export function mask(line: string, nums: Record<string, number>, codes: Map<stri
 const plain = (s: string) => s
   .replace(/EMA\d+ [\d.]+ nằm (trên|dưới) EMA\d+ [\d.]+, giá (trên|dưới|ở giữa)(?: cả hai)?/, (_, short, side) => (side === 'ở giữa' ? 'giá nằm giữa hai đường trung bình' : `giá nằm ${side} các đường trung bình${short === side ? '' : `, nhưng các đường này chưa xếp theo chiều ${side === 'trên' ? 'tăng' : 'giảm'}`}`))
   .replace(/cột MACD [+−]\d+\.\d+, gần như bằng không/, 'lực hai bên gần như bằng nhau').replace(/cột MACD [+−]\d+\.\d+, /, '')
-  .replace(/(tăng|giảm) tiếp diễn \(BOS\)/, (_, w) => `đi tiếp ${w === 'tăng' ? 'lên' : 'xuống'}`).replace(/ \((?:CHoCH|ATR 14)\)/g, '');
+  .replace(/(tăng|giảm) tiếp diễn \(BOS\)/, (_, w) => `đi tiếp ${w === 'tăng' ? 'lên' : 'xuống'}`).replace(/ \((?:CHoCH|ATR 14)\)/g, '')
+  .replace(/^(.*): chưa đủ để tác động tới vàng/, (_, told) => `${told}: ${slight(told)}`);
+/** "Chưa đủ để tác động tới vàng" mà không nói tác động về phía nào thì AI tự đoán, và hay đoán ngược */
+const slight = (told: string) => {
+  const up = /(?<!\p{L})tăng(?!\p{L})/u.test(told), down = /(?<!\p{L})giảm(?!\p{L})/u.test(told);
+  return up === down ? 'chưa tác động gì tới vàng' : up ? 'đi lên là bất lợi cho vàng, nhưng mức này quá nhỏ nên chưa gây áp lực rõ' : 'đi xuống là có lợi cho vàng, nhưng mức này quá nhỏ nên chưa đủ hỗ trợ giá';
+};
 export function makeBrief(a: Analysis, news: string[]): Brief {
   const codes = new Map<string, Code>(), hide = (s: string) => mask(s, a.nums, codes), by = (id: Finding['id']) => a.findings.find((f) => f.id === id)!;
   codes.set('price', { text: a.price.toFixed(2), kind: 'GIA', frame: null, sign: 0 });
@@ -164,6 +171,7 @@ export function reversed(text: string, b: Pick<Brief, 'ways' | 'lean' | 'level' 
       if (b.macro && word('vĩ mô|bối cảnh').test(s)) { const good = word('có lợi|thuận(?! chiều)|hỗ trợ|ủng hộ|nâng đỡ').test(s.replace(/bất lợi|không thuận|chưa thuận/giu, '')), bad = word('bất lợi|không thuận|gây áp lực|cản trở|kìm').test(s); if (good !== bad && (good ? 1 : -1) !== b.macro) out.push(`Vĩ mô đang ${b.macro > 0 ? 'thuận' : 'không thuận'} cho vàng, câu lại viết ngược${quote}`); }
     }
   }
+  out.push(...wrongEffects(text, (name) => b.ways.find((w) => w.name === name)?.lean ?? 0));
   const sure = text.match(/(?:mức |độ )chắc chắn(?: của \p{L}+(?: \p{L}+)?)? (?:là |ở mức |đang |còn |chỉ |vẫn )*(thấp|vừa|trung bình|cao)/iu)?.[1]?.toLowerCase();
   if (sure && sure.replace('trung bình', 'vừa') !== b.level) out.push(`Mức chắc chắn của app là ${b.level}, bài lại viết ${sure}`);
   return out;
