@@ -25,6 +25,8 @@ export class TelegramController {
       connected: !!user?.telegramChatId,
       configured: !!cfg.token && !!cfg.username,
       hasToken: !!cfg.token,
+      broken: !!cfg.broken,
+      canChange: await this.telegram.assertCanConfigure(req.user.id).then(() => true, () => false),
       botUsername: cfg.username ?? null,
       linkUrl: cfg.username ? `https://t.me/${cfg.username}?start=${this.telegram.linkCode(req.user.id)}` : null,
     };

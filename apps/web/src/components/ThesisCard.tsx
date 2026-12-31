@@ -43,7 +43,7 @@ function NonRateEditor({ current, onSaved }: { current?: NonRate | null; onSaved
   return (
     <div className="mt-2 space-y-2 rounded-lg border border-border p-2 bg-panel">
       <div className="flex gap-1.5">
-        {opt('SUPPORT', 'Hỗ trợ vàng', 'border-green-500 text-green-400 bg-green-500/10')}
+        {opt('SUPPORT', 'Hỗ trợ vàng', 'border-green-500 text-emerald-400 bg-green-500/10')}
         {opt('NONE', 'Không đáng kể', 'border-gray-400 text-gray-200 bg-gray-500/10')}
         {opt('PRESSURE', 'Gây áp lực', 'border-red-500 text-red-400 bg-red-500/10')}
       </div>
@@ -66,7 +66,7 @@ const fmt = (x: number | null | undefined) => (x == null ? '—' : x.toLocaleStr
 
 export function gradeStyle(t: Thesis) {
   if (t.mustStandAside || t.grade === 'KHÔNG CÓ LUẬN ĐIỂM') return 'border-gray-500/50 text-gray-200 bg-gray-500/10';
-  if (t.dir === 'BULL') return 'border-green-500/50 text-green-400 bg-green-500/10';
+  if (t.dir === 'BULL') return 'border-green-500/50 text-emerald-400 bg-green-500/10';
   return 'border-red-500/50 text-red-400 bg-red-500/10';
 }
 
@@ -88,7 +88,7 @@ export default function ThesisCard({ t, compact = false, onChanged }: { t: Thesi
     <div className="rounded-xl border border-border bg-surface/60 p-3 text-sm space-y-3">
       {active.length > 0 && (
         <div className="rounded-lg border border-red-500/50 bg-red-500/10 p-2.5">
-          <div className="font-bold text-red-400">⛔ Bắt buộc đứng ngoài</div>
+          <div className="font-bold text-red-400">Bắt buộc đứng ngoài</div>
           {active.map((s) => <p key={s.rule} className="text-xs text-red-200 mt-1"><b>{s.rule}:</b> {s.detail}</p>)}
         </div>
       )}
@@ -110,11 +110,11 @@ export default function ThesisCard({ t, compact = false, onChanged }: { t: Thesi
       <div className="rounded-lg border border-border overflow-hidden">
         {t.factors.map((f) => (
           <div key={f.key} className="flex gap-2 px-2.5 py-2 border-b border-border/60 last:border-0">
-            <span className={`w-7 shrink-0 text-center font-bold tabular-nums ${f.score > 0 ? 'text-green-400' : f.score < 0 ? 'text-red-400' : 'text-gray-500'}`}>{fmtScore(f.score)}</span>
+            <span className={`w-7 shrink-0 text-center font-bold tabular-nums ${f.score > 0 ? 'text-emerald-400' : f.score < 0 ? 'text-red-400' : 'text-gray-500'}`}>{fmtScore(f.score)}</span>
             <div className="min-w-0 flex-1">
               <div className="text-[13px]">
-                <span className="text-gray-400">{f.name}:</span> <b className={f.editable && /chưa đánh giá|hết hạn/.test(f.state) ? 'text-yellow-400' : 'text-gray-100'}>{f.state}</b>
-                {f.weight != null && f.weight < 1 && <span className="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-yellow-500/15 text-yellow-400 align-middle">mắt xích yếu · ½</span>}
+                <span className="text-gray-400">{f.name}:</span> <b className={f.editable && /chưa đánh giá|hết hạn/.test(f.state) ? 'text-amber-300' : 'text-gray-100'}>{f.state}</b>
+                {f.weight != null && f.weight < 1 && <span className="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-yellow-500/15 text-amber-300 align-middle">mắt xích yếu · ½</span>}
               </div>
               {!compact && <div className="text-[11px] text-gray-500 break-words">{f.detail}</div>}
               {f.editable && !compact && <NonRateEditor current={t.nonRate} onSaved={onChanged} />}
@@ -126,15 +126,15 @@ export default function ThesisCard({ t, compact = false, onChanged }: { t: Thesi
       {t.plan && !t.mustStandAside && t.grade !== 'KHÔNG CÓ LUẬN ĐIỂM' && (
         <div className="rounded-lg border border-accent/40 bg-accent/5 p-2.5 space-y-1.5">
           <div className="text-xs font-semibold text-accent">Kế hoạch (Phụ lục 4 — Phần C)</div>
-          <p className="text-xs text-gray-300">👀 {t.plan.watchZone}</p>
-          <p className="text-xs text-gray-200"><b className="text-red-300">✖ Luận điểm SAI khi:</b> {t.plan.invalidationText.replace(/^Luận điểm "[^"]+" SAI nếu /, '')} {t.plan.invalidation != null && <>Mức vô hiệu <b className="tabular-nums">{fmt(t.plan.invalidation)}</b> (cách giá {fmt(t.plan.slUsd)}$).</>}</p>
+          <p className="text-xs text-gray-300">{t.plan.watchZone}</p>
+          <p className="text-xs text-gray-200"><b className="text-red-300">Luận điểm sai khi:</b> {t.plan.invalidationText.replace(/^Luận điểm "[^"]+" SAI nếu /, '')} {t.plan.invalidation != null && <>Mức vô hiệu <b className="tabular-nums">{fmt(t.plan.invalidation)}</b> (cách giá {fmt(t.plan.slUsd)}$).</>}</p>
           {t.plan.macroInvalidation && <p className="text-[11px] text-gray-400">{t.plan.macroInvalidation}</p>}
           <p className="text-xs text-gray-300 tabular-nums">
             Rủi ro {t.plan.riskPct}%{t.grade === 'TRUNG BÌNH' && ' (đã giảm vì luận điểm trung bình)'}
             {t.plan.lot != null ? <> → <b className={t.plan.overRisk ? 'text-red-400' : ''}>{t.plan.lot} lot</b>, mất {fmt(t.plan.lossUsd)}$ ({t.plan.lossPct}%) nếu sai</> : ' — khai báo số dư MT5 để app tính lot'}
             {t.plan.target != null && <> · mục tiêu thanh khoản {fmt(t.plan.target)}</>}
           </p>
-          {t.plan.overRisk && <p className="text-xs text-red-400">⚠ Lot nhỏ nhất (0.01) vẫn vượt mức rủi ro {t.plan.riskPct}% — bỏ qua lệnh này, hoặc chờ điểm vào gần mức vô hiệu hơn để SL ngắn lại.</p>}
+          {t.plan.overRisk && <p className="text-xs text-red-400">Lot nhỏ nhất (0.01) vẫn vượt mức rủi ro {t.plan.riskPct}% — bỏ qua lệnh này, hoặc chờ điểm vào gần mức vô hiệu hơn để SL ngắn lại.</p>}
         </div>
       )}
 
@@ -151,8 +151,8 @@ export default function ThesisCard({ t, compact = false, onChanged }: { t: Thesi
         </div>
       )}
 
-      <p className="text-[11px] text-gray-500">📉 {t.correlations.note}{t.correlations.realYield != null && ` (r lợi suất thực = ${t.correlations.realYield}, r DXY = ${t.correlations.dxy ?? '—'})`}</p>
-      {t.dataGaps.map((g) => <p key={g} className="text-[11px] text-yellow-400">⚠ {g}</p>)}
+      <p className="text-[11px] text-gray-500">{t.correlations.note}{t.correlations.realYield != null && ` (r lợi suất thực = ${t.correlations.realYield}, r DXY = ${t.correlations.dxy ?? '—'})`}</p>
+      {t.dataGaps.map((g) => <p key={g} className="text-[11px] text-amber-300">{g}</p>)}
     </div>
   );
 }

@@ -1,11 +1,12 @@
 'use client';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import AppShell from '@/components/AppShell';
+import Link from 'next/link';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import ManualAccounts from '@/components/ManualAccounts';
-import Mt5Setup from '@/components/Mt5Setup';
+import Page from '@/components/Page';
 import PnlCalendar from '@/components/PnlCalendar';
-import SecurityCard from '@/components/SecurityCard';
+import { Blank, Icon, Loaded, Skeleton, Stale } from '@/components/ui';
 import { api } from '@/lib/api';
+import { useLoad } from '@/lib/useLoad';
 import {
   ago, clock, closedIn, fmt, sample, signed, tone,
   type Day, type History, type LiveAccount, type Overview, type Position, type Trade,
@@ -15,34 +16,11 @@ const TABS = ['Lệnh mở', 'Lịch', 'Lịch sử', 'Bot'] as const;
 const EMPTY: History = { trades: [], daily: [] };
 
 export default function AccountsPage() {
-  const [data, setData] = useState<Overview | null>(null);
-  const [hist, setHist] = useState<History>(EMPTY);
-  const [login, setLogin] = useState('');
-  const [tab, setTab] = useState<(typeof TABS)[number]>('Lệnh mở');
-  const [err, setErr] = useState('');
-  const [demo, setDemo] = useState(false);
-
-  const load = useCallback(async () => {
-    try {
-      setData(await api<Overview>('/mt5-live'));
-      setErr('');
-    } catch (e: any) {
-      setErr(e.message || 'Không tải được số liệu');
-    }
-  }, []);
-
-  // Chỉ hỏi máy chủ khi app đang mở trước mắt
-  useEffect(() => {
-    if (demo) return;
-    load();
-    const t = setInterval(() => { if (!document.hidden) load(); }, 5000);
-    const wake = () => { if (!document.hidden) load(); };
-    document.addEventListener('visibilitychange', wake);
-    return () => { clearInterval(t); document.removeEventListener('visibilitychange', wake); };
-  }, [load, demo]);
+  const [demo, setDemo] = useState(false), load = useLoad<Overview>(demo ? null : '/mt5-live', 5);
+  const [hist, setHist] = useState<History>(EMPTY), [login, setLogin] = useState(''), [tab, setTab] = useState<(typeof TABS)[number]>('Lệnh mở');
 
   const mock = useMemo(() => (demo ? sample() : null), [demo]);
-  const view = mock?.overview ?? data;
+  const view = mock?.overview ?? load.data;
   const acc = view?.accounts.find((a) => a.login === login) ?? view?.accounts[0];
   const history = mock?.history ?? hist;
 
@@ -57,28 +35,21 @@ export default function AccountsPage() {
   }, [accLogin, historyAt, demo]);
 
   return (
-    <AppShell>
-      <div className="max-w-3xl mx-auto space-y-4">
-        <h1 className="text-2xl font-bold">Tài khoản</h1>
-
+    <Page title="Tài khoản MT5" wide="hep" side={!demo && view?.hasKey ? <Link href="/settings#mt5" className="btn-line"><Icon name="sliders" className="h-4 w-4" />Cài đặt</Link> : undefined}>
+      <div className="space-y-4">
         {demo && (
           <div className="rounded-xl border border-accent/60 bg-accent/10 px-4 py-3 text-sm flex items-center justify-between gap-3">
             <span><b>Số liệu mẫu</b>, không phải tài khoản của bạn.</span>
             <button className="text-accent font-semibold shrink-0" onClick={() => setDemo(false)}>Thoát</button>
           </div>
         )}
-        {err && !demo && <div className="card text-sm text-red-400">Chưa tải được số liệu mới: {err}. App sẽ tự thử lại.</div>}
-        {!view && !err && <div className="card text-gray-400">Đang tải...</div>}
-
+        {!demo && (view ? load.error && <Stale /> : <div className="card"><Loaded load={load} skeleton={<div className="space-y-3"><Skeleton className="h-4 w-40" /><Skeleton className="h-10 w-56" /><Skeleton className="h-16" /></div>}>{() => null}</Loaded></div>)}
         {view && !acc && (
-          <div className="card">
-            <h2 className="font-semibold text-lg mb-1">{view.hasKey ? 'Đang chờ MT5 gửi số liệu' : 'Kết nối MT5'}</h2>
-            <p className="text-sm text-gray-400 mb-5">
-              Xem số dư, lệnh mở và lãi/lỗ ngay trên điện thoại. App chỉ xem, không đặt hay đóng lệnh.{' '}
-              <button className="text-accent underline" onClick={() => setDemo(true)}>Xem thử với số liệu mẫu</button>
-            </p>
-            <Mt5Setup hasKey={view.hasKey} onKey={load} />
-          </div>
+          <section className="card">
+            <h2 className="text-lg font-semibold">{view.hasKey ? 'Đang chờ MT5 gửi số liệu' : 'Chưa nối tài khoản nào'}</h2>
+            <p className="mt-1 text-sm leading-relaxed text-gray-400">{view.hasKey ? 'Đã có key. Mở MT5 trên máy tính, gắn EA AppDaoVang_TaiKhoan và dán key vào, vài giây sau tài khoản hiện ở đây.' : 'Nối MT5 để xem số dư, lệnh mở và lãi lỗ ngay trên điện thoại. App chỉ xem, không đặt hay đóng lệnh.'}</p>
+            <div className="mt-4 flex flex-wrap gap-2"><Link href="/settings#mt5" className="btn">{view.hasKey ? 'Xem lại cách nối' : 'Kết nối MT5'}</Link><button className="btn-line" onClick={() => setDemo(true)}>Xem thử với số liệu mẫu</button></div>
+          </section>
         )}
 
         {view && acc && (
@@ -88,7 +59,7 @@ export default function AccountsPage() {
                 {view.accounts.map((a) => (
                   <button key={a.login} onClick={() => setLogin(a.login)}
                     className={`shrink-0 px-3 py-2 rounded-lg border text-sm tabular-nums ${a.login === acc.login ? 'border-accent text-accent' : 'border-border text-gray-400'}`}>
-                    {a.login}{a.demo ? ' · demo' : ''}
+                    {a.login}{a.demo ? ' (demo)' : ''}
                   </button>
                 ))}
               </div>
@@ -108,7 +79,6 @@ export default function AccountsPage() {
             {tab === 'Lịch sử' && <Trades trades={history.trades} />}
             {tab === 'Bot' && <Bots acc={acc} />}
 
-            {!demo && <Settings view={view} acc={acc} onChange={load} />}
           </>
         )}
 
@@ -118,9 +88,8 @@ export default function AccountsPage() {
             <div className="mt-4"><ManualAccounts /></div>
           </details>
         )}
-        {!demo && <SecurityCard />}
       </div>
-    </AppShell>
+    </Page>
   );
 }
 
@@ -130,9 +99,9 @@ const withToday = (daily: Day[], acc: LiveAccount): Day[] =>
 
 function Hero({ acc, daily }: { acc: LiveAccount; daily: Day[] }) {
   const marginLevel = acc.margin > 0 ? (acc.equity / acc.margin) * 100 : 0;
-  const status = !acc.online ? { c: 'bg-gray-500', t: `Ngoại tuyến · số liệu ${ago(acc.ageSec)}` }
+  const status = !acc.online ? { c: 'bg-gray-500', t: `Ngoại tuyến, số liệu ${ago(acc.ageSec)}` }
     : !acc.connected ? { c: 'bg-amber-400', t: 'MT5 đang mở nhưng mất kết nối sàn' }
-    : { c: 'bg-emerald-400', t: `Đang cập nhật · ${ago(acc.ageSec)}` };
+    : { c: 'bg-emerald-400', t: `Đang cập nhật, ${ago(acc.ageSec)}` };
   const maxDd = daily.length ? Math.max(acc.dayDd, ...daily.slice(0, 30).map((d) => d[5])) : acc.dayDd;
   return (
     <section className="card">
@@ -161,7 +130,7 @@ function Hero({ acc, daily }: { acc: LiveAccount; daily: Day[] }) {
         <Row k="Mức ký quỹ" v={marginLevel ? `${fmt(marginLevel, 0)}%` : 'Không có lệnh'} />
         <Row k="Sụt giảm 30 ngày" v={`${maxDd.toFixed(1)}%`} />
       </dl>
-      <div className="mt-4 text-xs text-gray-500 break-words">{[acc.login, acc.server, acc.demo ? 'Tài khoản demo' : 'Tài khoản thật'].filter(Boolean).join(' · ')}</div>
+      <div className="mt-4 text-xs text-gray-500 break-words">{[acc.login, acc.server, acc.demo ? 'Tài khoản demo' : 'Tài khoản thật'].filter(Boolean).join(', ')}</div>
     </section>
   );
 }
@@ -193,7 +162,7 @@ function Curve({ daily }: { daily: Day[] }) {
 const Side = ({ s }: { s: 'BUY' | 'SELL' }) => (
   <span className={`text-xs font-semibold px-1.5 py-0.5 rounded ${s === 'BUY' ? 'bg-sky-500/15 text-sky-300' : 'bg-orange-500/15 text-orange-300'}`}>{s}</span>
 );
-const Empty = ({ children }: { children: React.ReactNode }) => <div className="card text-center text-gray-400 text-sm py-8">{children}</div>;
+const Empty = ({ children }: { children: React.ReactNode }) => <div className="card"><Blank>{children}</Blank></div>;
 
 function Positions({ acc }: { acc: LiveAccount }) {
   if (!acc.positionCount) return <Empty>Không có lệnh nào đang mở.</Empty>;
@@ -205,7 +174,7 @@ function Positions({ acc }: { acc: LiveAccount }) {
             <div className="flex items-center gap-2"><Side s={p.side} /><span className="font-semibold">{p.symbol}</span><span className="text-sm text-gray-400">{p.lots} lot</span></div>
             <div className="text-sm text-gray-400 tabular-nums mt-1">{fmt(p.open, p.digits)} → {fmt(p.price, p.digits)}</div>
             <div className="text-xs text-gray-500 tabular-nums mt-0.5">
-              {p.sl ? `SL ${fmt(p.sl, p.digits)}` : <span className="text-amber-400">Chưa có SL</span>}{p.tp ? ` · TP ${fmt(p.tp, p.digits)}` : ''}
+              {p.sl ? `SL ${fmt(p.sl, p.digits)}` : <span className="text-amber-400">Chưa có SL</span>}{p.tp ? `, TP ${fmt(p.tp, p.digits)}` : ''}
             </div>
           </div>
           <div className="text-right shrink-0">
@@ -259,51 +228,5 @@ function Bots({ acc }: { acc: LiveAccount }) {
         </div>
       )}
     </div>
-  );
-}
-
-function Settings({ view, acc, onChange }: { view: Overview; acc: LiveAccount; onChange: () => void }) {
-  const [pct, setPct] = useState(String(view.lossPct));
-  const [off, setOff] = useState(view.offlineAlert);
-  const [msg, setMsg] = useState('');
-
-  async function save() {
-    try {
-      await api('/mt5-live/settings', { method: 'PATCH', body: JSON.stringify({ lossPct: Number(pct.replace(',', '.')), offlineAlert: off }) });
-      setMsg('Đã lưu');
-      onChange();
-    } catch (e: any) { setMsg(e.message); }
-  }
-  async function remove() {
-    if (!confirm(`Xóa số liệu tài khoản ${acc.login} khỏi app? Tài khoản MT5 không bị ảnh hưởng.`)) return;
-    try {
-      await api(`/mt5-live/${acc.login}`, { method: 'DELETE' });
-      onChange();
-    } catch (e: any) { setMsg(e.message); }
-  }
-
-  return (
-    <>
-      <details className="card">
-        <summary className="cursor-pointer text-sm text-gray-400">Cảnh báo Telegram</summary>
-        <div className="mt-4 space-y-4 text-sm">
-          <label className="block">
-            <span>Báo khi lỗ trong ngày chạm mức (%)</span>
-            <input className="input mt-1" inputMode="decimal" value={pct} onChange={(e) => setPct(e.target.value)} />
-            <span className="text-xs text-gray-500">Tính cả lệnh đã chốt và đang thả nổi. Nhập 0 để tắt.</span>
-          </label>
-          <label className="flex items-center gap-3">
-            <input type="checkbox" className="w-5 h-5 accent-[#d4a017]" checked={off} onChange={(e) => setOff(e.target.checked)} />
-            <span>Báo khi MT5 mất kết nối lúc còn lệnh mở</span>
-          </label>
-          <div className="flex items-center gap-3"><button className="btn" onClick={save}>Lưu</button><span className="text-gray-400">{msg}</span></div>
-        </div>
-      </details>
-      <details className="card">
-        <summary className="cursor-pointer text-sm text-gray-400">Kết nối và key</summary>
-        <div className="mt-4"><Mt5Setup hasKey={view.hasKey} onKey={onChange} /></div>
-        <button onClick={remove} className="text-red-400 text-sm mt-5">Xóa tài khoản {acc.login} khỏi app</button>
-      </details>
-    </>
   );
 }

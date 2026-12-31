@@ -3,7 +3,7 @@ import './globals.css';
 import RegisterSW from '@/components/RegisterSW';
 
 export const metadata: Metadata = {
-  title: 'AppDaoVang — Trading Workspace',
+  title: 'AppDaoVang',
   description: 'Phân tích biến động vàng XAUUSD bằng dữ liệu thật',
   manifest: '/manifest.webmanifest',
   applicationName: 'AppDaoVang',

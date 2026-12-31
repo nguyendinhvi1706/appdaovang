@@ -59,16 +59,19 @@ test('bấm chạy tay, xem được nhật ký từng bước, hết ba lượt
 
 test('tắt agent thì không chạy được nữa, bật lại thì chạy tiếp', async ({ page, request }) => {
   const errors = await open(page), sw = page.getByRole('switch', { name: /Cho agent chạy/ });
+  await page.goto('/settings#agent');
   await sw.click();
   await expect(sw).not.toBeChecked();
+  await page.goto('/agents');
   await expect(page.getByText('Đang tắt', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Chạy ngay' })).toBeDisabled();
   const token = JSON.parse(readFileSync(AUTH, 'utf8')).origins[0].localStorage.find((x: any) => x.name === 'token').value;
   expect((await request.post(`${API}/api/agents/run`, { headers: { Authorization: `Bearer ${token}` } })).status()).toBe(409);
-  await page.reload();
+  await page.goto('/settings#agent');
   await expect(sw).not.toBeChecked();
   await sw.click();
   await expect(sw).toBeChecked();
+  await page.goto('/agents');
   await expect(page.getByText(/^Lượt kế tiếp 13:30 thứ tư, 9\/12/)).toBeVisible();
   expect(errors).toEqual([]);
 });

@@ -1,7 +1,13 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { TESTED } from '../ai/tested';
+import { keyBook, troubleOf } from '../common/key-book';
+import { isSealed, seal, unseal } from '../common/secret';
 import { PrismaService } from '../prisma/prisma.service';
+
+const TOKEN = 'telegram_bot_token', NAME = 'telegram_bot_username';
+/** broken: trong database có token nhưng không mở được, vì JWT_SECRET đã đổi */
+type Config = { token?: string; username?: string; broken?: boolean };
 
 /**
  * Gửi báo lệnh entry/kết quả qua Telegram để người dùng không cần mở app liên tục.
@@ -16,7 +22,7 @@ export class TelegramService implements OnModuleInit {
   private offset = 0;
   // Cache cấu hình bot trong RAM để vòng poll 4s không truy vấn DB (DB Neon được ngủ, tiết kiệm CU-giờ)
   // (trước đây mỗi 4s một query → DB không bao giờ được nghỉ, lỗi DB thì log spam).
-  private configCache?: { value: { token?: string; username?: string }; at: number };
+  private configCache?: { value: Config; at: number };
   private static readonly CONFIG_TTL_MS = 6 * 3600_000; // saveConfig xoá cache ngay nên TTL dài vẫn an toàn; ngắn sẽ đánh thức DB Neon liên tục
   // Khi DB/Telegram lỗi liên tiếp thì giãn nhịp poll (4s → tối đa 5 phút) thay vì spam.
   private failCount = 0;
@@ -26,19 +32,25 @@ export class TelegramService implements OnModuleInit {
 
   /** Cấu hình bot lấy từ DB (nhập ngay trong app) trước, thiếu thì rơi về biến môi trường —
    *  cho phép cấu hình trực tiếp trên giao diện mà không cần đụng tới Render dashboard. */
-  async getConfig(): Promise<{ token?: string; username?: string }> {
+  async getConfig(): Promise<Config> {
     const c = this.configCache;
     if (c && Date.now() - c.at < TelegramService.CONFIG_TTL_MS) return c.value;
     const rows = await this.prisma.appSetting.findMany({
-      where: { key: { in: ['telegram_bot_token', 'telegram_bot_username'] } },
+      where: { key: { in: [TOKEN, NAME] } },
     });
-    const map = Object.fromEntries(rows.map((r) => [r.key, r.value]));
-    const value = {
-      token: map['telegram_bot_token'] || process.env.TELEGRAM_BOT_TOKEN,
-      username: map['telegram_bot_username'] || process.env.TELEGRAM_BOT_USERNAME,
-    };
+    const map = Object.fromEntries(rows.map((r) => [r.key, r.value])), kept = map[TOKEN] ?? '';
+    const token = isSealed(kept) ? unseal(kept, TOKEN) : kept, broken = !!kept && token === null;
+    if (token && !isSealed(kept)) await this.protect(kept);
+    if (broken) this.logger.error('Không mở được token Telegram đã mã hoá, có thể vì JWT_SECRET đã đổi. Dán lại token ở trang Cài đặt.');
+    const value: Config = { token: token || process.env.TELEGRAM_BOT_TOKEN, username: map[NAME] || process.env.TELEGRAM_BOT_USERNAME, broken };
     this.configCache = { value, at: Date.now() };
     return value;
+  }
+
+  /** Token lưu từ trước khi có mã hoá: đổi sang bản mã. Chỉ đổi khi giá trị vẫn đúng như vừa đọc, để không đè lên token người dùng vừa thay. */
+  private async protect(plain: string) {
+    try { await this.prisma.appSetting.updateMany({ where: { key: TOKEN, value: plain }, data: { value: seal(plain, TOKEN) } }); }
+    catch (e: any) { this.logger.warn(`Chưa mã hoá được token Telegram: ${e?.message ?? e}`); }
   }
 
   /** Bot dùng chung cho cả app, nên chỉ người đã nối Telegram (hoặc khi chưa ai nối) mới được đổi */
@@ -59,10 +71,11 @@ export class TelegramService implements OnModuleInit {
     catch { throw new BadRequestException('Chưa gọi được Telegram, thử lại sau ít phút'); }
     if (!me?.ok) throw new BadRequestException('Telegram không nhận token này. Hãy chép lại token từ BotFather.');
     const username: string = me.result?.username ?? botUsername?.replace(/^@/, '').trim();
-    for (const [key, value] of [['telegram_bot_token', token], ['telegram_bot_username', username]] as const)
+    for (const [key, value] of [[TOKEN, seal(token, TOKEN)], [NAME, username]] as const)
       await this.prisma.appSetting.upsert({ where: { key }, create: { key, value }, update: { value } });
     // Bỏ qua update cũ tích lũy trước khi có token (nếu có) để lần poll tới không xử lý nhầm
     this.offset = 0;
+    keyBook.forget('telegram'); keyBook.ok('telegram');
     this.configCache = undefined; // cấu hình mới có hiệu lực ngay ở vòng poll kế tiếp
     return username;
   }
@@ -109,6 +122,7 @@ export class TelegramService implements OnModuleInit {
   private async fetchUpdates(token: string, offset: number): Promise<any[]> {
     const res = await fetch(`https://api.telegram.org/bot${token}/getUpdates?offset=${offset}&timeout=0`, { signal: AbortSignal.timeout(10_000) });
     const data: any = await res.json();
+    if (data?.ok) keyBook.ok('telegram'); else keyBook.bad('telegram', troubleOf(res.status === 404 ? 401 : res.status)); // token sai dạng thì Telegram trả 404
     return data?.ok ? data.result : [];
   }
 
@@ -133,7 +147,7 @@ export class TelegramService implements OnModuleInit {
 
       const userId = this.takeCode(text.split(' ')[1] ?? '');
       if (!userId) {
-        await this.sendMessage(String(chatId), 'Liên kết đã hết hạn hoặc không đúng. Hãy mở AppDaoVang → AI Trader → Setup lệnh → bấm lại "Kết nối Telegram".');
+        await this.sendMessage(String(chatId), 'Liên kết đã hết hạn hoặc không đúng. Hãy mở AppDaoVang, vào Cài đặt, mục Telegram, rồi bấm lại "Kết nối Telegram".');
         continue;
       }
       // Mỗi khung chat chỉ gắn với một tài khoản

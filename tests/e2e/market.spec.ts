@@ -82,7 +82,7 @@ test('backtest vàng đọc toàn bộ kho, danh sách dài thì chỉ hiện 30
   await page.getByRole('button', { name: 'Chạy backtest' }).click();
   await expect(page.getByText(/^\d\d\.\d{3} nến M15, từ .+, đọc từ kho\.$/)).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText(/^300 lệnh gần nhất trong \d/)).toBeVisible();
-  await page.getByLabel('Symbol').selectOption('EURUSD');
+  await page.getByLabel(/^Mã/).selectOption('EURUSD');
   await expect(page.getByLabel('Độ sâu dữ liệu')).toHaveValue('50000'); // mã khác không có trong kho
   await expect(page.getByRole('option', { name: /Toàn bộ kho/ })).toHaveCount(0);
   await sane(page);
@@ -91,19 +91,21 @@ test('backtest vàng đọc toàn bộ kho, danh sách dài thì chỉ hiện 30
 
 test('tắt kho nến thì app chạy như trước, bật lại là có ngay', async ({ page, request }) => {
   const errors = await watch(page);
-  await page.goto('/market');
+  await page.goto('/settings#nguon');
   const sw = page.getByRole('switch', { name: /Dùng kho nến/ });
   await expect(sw).toBeChecked();
   await sw.click();
   await expect(sw).not.toBeChecked();
   await expect(page.getByText(/^Đang tắt\./)).toBeVisible();
   expect((await health(request)).kho).toBe('TAT');
-  await page.reload();
+  await page.goto('/market');
+  await expect(page.getByText('Kho nến đang tắt. App lấy 500 nến thẳng từ nguồn.')).toBeVisible();
   await expect(chart(page)).toBeVisible();
   await expect(page.getByText(/^Đang hiện 500 nến lấy thẳng từ nguồn giá/)).toBeVisible();
+  await page.goto('/settings#nguon');
   await sw.click();
   await expect(sw).toBeChecked();
-  await page.reload();
+  await page.goto('/market');
   await expect(page.getByText(/^Kéo biểu đồ sang phải để xem nến cũ hơn/)).toBeVisible();
   expect((await health(request)).kho).toBe('XONG');
   expect(errors).toEqual([]);

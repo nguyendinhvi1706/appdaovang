@@ -1,14 +1,7 @@
 'use client';
-import AppShell from '@/components/AppShell';
 import EconomicCalendar from '@/components/EconomicCalendar';
+import Page from '@/components/Page';
 
 export default function CalendarPage() {
-  return (
-    <AppShell>
-      <h1 className="text-2xl font-bold mb-4">Lịch kinh tế</h1>
-      <div className="card">
-        <EconomicCalendar height={640} />
-      </div>
-    </AppShell>
-  );
+  return <Page title="Lịch kinh tế" desc="Tin sắp ra trong tuần của mọi nước, lấy từ TradingView. Tin Mỹ ảnh hưởng tới vàng có danh sách riêng ở trang Hôm nay." wide="vua"><div className="card"><EconomicCalendar height={640} /></div></Page>;
 }

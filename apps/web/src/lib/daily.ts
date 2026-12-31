@@ -43,6 +43,13 @@ export function left(sec: number) {
 /** Khoá lưu hội thoại AI trên máy, xoá khi đăng xuất */
 export const CHAT_KEY = 'ai:chat';
 
+const vnDay = (t: number) => Math.floor((t + 7 * 3600) / 86400);
+/** Phiên Mỹ kéo qua nửa đêm, nên sáng hôm sau app vẫn đang hiện phiên tối qua. Phải gọi đúng tên, kẻo đọc nhầm là phiên của hôm nay. */
+export function sessionName(start: number, now: number): string {
+  const ago = vnDay(now) - vnDay(start);
+  return ago < 1 ? 'phiên này' : ago === 1 ? 'phiên tối qua' : `phiên ${dayName(start).toLowerCase()}`;
+}
+
 /** Một câu tóm tắt trạng thái lệnh hôm nay, dùng ở trang Hôm nay và đầu trang AI */
 export function headline(d: Today, now: number): { title: string; sub: string; tone?: string } {
   const s = d.state, buy = s.side > 0, only = s.side ? `Hôm nay chỉ ${buy ? 'mua' : 'bán'}` : 'Chưa rõ xu hướng';
@@ -55,7 +62,7 @@ export function headline(d: Today, now: number): { title: string; sub: string; t
       const r = d.price != null ? (s.side * (d.price - s.entry!)) / s.risk! : null;
       return { title: r == null ? `Đang ${buy ? 'mua' : 'bán'} từ ${px(s.entry!)}` : `Đang ${buy ? 'mua' : 'bán'}, ${rText(r)}`, sub: `Vào ${px(s.entry!)} lúc ${hm(s.fill!.t)}. Đóng lúc ${hm(s.closeAt)}, còn ${left(s.closeAt - now)}.`, tone: r == null ? '' : rTone(r) };
     }
-    case 'XONG': return { title: `${rText(s.r!)} phiên này`, sub: `${buy ? 'Mua' : 'Bán'} ${px(s.entry!)}, đóng ${px(s.exit!.price)}${s.exit!.why === 'SL' ? ' vì chạm cắt lỗ' : ' cuối phiên'}.`, tone: rTone(s.r!) };
-    default: return { title: 'Phiên này không vào lệnh', sub: `${s.skip}.` };
+    case 'XONG': return { title: `${rText(s.r!)} ${sessionName(s.rangeStart, now)}`, sub: `${buy ? 'Mua' : 'Bán'} ${px(s.entry!)}, đóng ${px(s.exit!.price)}${s.exit!.why === 'SL' ? ' vì chạm cắt lỗ' : ' cuối phiên'}.`, tone: rTone(s.r!) };
+    default: return { title: `${sessionName(s.rangeStart, now).replace('phiên', 'Phiên')} không vào lệnh`, sub: `${s.skip}.` };
   }
 }

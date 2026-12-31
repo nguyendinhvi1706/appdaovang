@@ -1,7 +1,11 @@
-import { Injectable, OnApplicationBootstrap, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap, ServiceUnavailableException } from '@nestjs/common';
 import { NewsReader } from './news';
 import { computeVolatility } from './volatility';
 import { pipSpec } from '../ai/analysis';
+import { keyBook, troubleOf } from '../common/key-book';
+import { DAY, holiday, isOpen } from '../data/calendar';
+
+const log = new Logger('Nguồn giá');
 
 type CacheEntry = { data: unknown; expires: number };
 type Interval = '5m' | '15m' | '30m' | '1h' | '4h' | '1d';
@@ -160,10 +164,12 @@ export class MarketService implements OnApplicationBootstrap {
       `apikey=${process.env.TWELVEDATA_API_KEY}`, ...(endDate ? [`end_date=${encodeURIComponent(endDate)}`] : []),
     ].join('&');
     this.spent = { day: new Date().toISOString().slice(0, 10), n: this.tdUsed() + 1 };
-    const res = await fetch(`https://api.twelvedata.com/time_series?${params}`, { signal: AbortSignal.timeout(timeoutMs) });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const json: any = await res.json();
-    if (json?.status === 'error' || !Array.isArray(json?.values) || !json.values.length) throw new Error(json?.message ?? 'không có dữ liệu');
+    let res: Response, json: any;
+    try { res = await fetch(`https://api.twelvedata.com/time_series?${params}`, { signal: AbortSignal.timeout(timeoutMs) }); json = await res.json().catch(() => null); }
+    catch (e) { keyBook.bad('twelve', 'MANG'); throw e; }
+    if (!res.ok || json?.status === 'error') { keyBook.bad('twelve', troubleOf(json?.code ?? res.status, json?.message)); throw new Error(json?.message ?? `HTTP ${res.status}`); }
+    keyBook.ok('twelve');
+    if (!Array.isArray(json?.values) || !json.values.length) throw new Error('không có dữ liệu');
     return json.values.map((v: any) => ({
       time: Math.floor(new Date(v.datetime.replace(' ', 'T') + 'Z').getTime() / 1000),
       open: +v.open, high: +v.high, low: +v.low, close: +v.close,
@@ -184,7 +190,7 @@ export class MarketService implements OnApplicationBootstrap {
       const out = raw500 ? raw : this.stripSyntheticCandles(raw);
       return out.length ? out : null;
     } catch (e: any) {
-      console.warn(`[twelvedata] ${clean} ${interval}: ${e.message}`);
+      log.warn(`Twelve Data ${clean} ${interval}: ${e.message}`);
       return null;
     }
   }
@@ -216,14 +222,14 @@ export class MarketService implements OnApplicationBootstrap {
             const url = `https://${host}.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(y)}?interval=${yInterval}&range=${ranges[interval]}`;
             const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }, signal: AbortSignal.timeout(10_000) });
             if (!res.ok) {
-              console.warn(`[candles] ${y} @${host}: HTTP ${res.status}`);
+              log.warn(`Yahoo ${y} @${host}: HTTP ${res.status}`);
               continue;
             }
             const json: any = await res.json();
             const r = json?.chart?.result?.[0];
             const q = r?.indicators?.quote?.[0];
             if (!r?.timestamp || !q) {
-              console.warn(`[candles] ${y} @${host}: không có dữ liệu`, JSON.stringify(json?.chart?.error ?? '').slice(0, 150));
+              log.warn(`Yahoo ${y} @${host}: không có dữ liệu ${JSON.stringify(json?.chart?.error ?? '').slice(0, 150)}`);
               continue;
             }
             let out: Candle[] = r.timestamp
@@ -241,10 +247,10 @@ export class MarketService implements OnApplicationBootstrap {
               const ageSec = Date.now() / 1000 - out[out.length - 1].time;
               if (ageSec <= (maxAge[interval] ?? 12 * 3600)) return { data: out.slice(-500), ticker: y };
               if (!best || out[out.length - 1].time > best[best.length - 1].time) { best = out; bestTicker = y; }
-              console.warn(`[candles] ${y} @${host}: nến trễ ${(ageSec / 3600).toFixed(1)}h — thử nguồn khác`);
+              log.warn(`Yahoo ${y} @${host}: nến trễ ${(ageSec / 3600).toFixed(1)}h — thử nguồn khác`);
             }
           } catch (e: any) {
-            console.warn(`[candles] ${y} @${host}: ${e.message}`);
+            log.warn(`Yahoo ${y} @${host}: ${e.message}`);
           }
         }
       }
@@ -313,7 +319,7 @@ export class MarketService implements OnApplicationBootstrap {
     for (let page = 0, end: string | null = null; page < maxPages; page++) {
       let rows: Candle[];
       try { rows = await this.timeSeries(clean, interval, TD_PAGE, 20_000, end); }
-      catch (e: any) { console.warn(`[twelvedata] ${clean} ${interval} trang ${page}: ${e.message}`); break; }
+      catch (e: any) { log.warn(`Twelve Data ${clean} ${interval} trang ${page}: ${e.message}`); break; }
       all.unshift(...rows);
       if (enough(all) || rows.length < TD_PAGE) break;
       // Trang sau lấy khoảng thời gian TRƯỚC nến cũ nhất vừa nhận. Nghỉ 8 giây vì gói miễn phí cho 8 lượt mỗi phút.
@@ -360,7 +366,9 @@ export class MarketService implements OnApplicationBootstrap {
       ]);
       const price = q?.price ?? (h1.length ? h1[h1.length - 1].close : null);
       if (price == null || !h1.length) throw new ServiceUnavailableException(`Chưa lấy được dữ liệu nến của ${sym}.`);
-      return computeVolatility(sym, h1, d1, price, pipSpec(sym, price).pipSize);
+      // Ngày lễ Mỹ giá vàng gần như đứng yên, tính vào thì biên độ trung bình bị kéo xuống. Cuối tuần thì theo giờ là phiên đang chạy nhưng thật ra không có ai mua bán.
+      const v = computeVolatility(sym, h1, /^XA/.test(sym) ? d1.filter((c) => !holiday(Math.floor(c.time / DAY))) : d1, price, pipSpec(sym, price).pipSize);
+      return isOpen(Math.floor(Date.now() / 1000)) ? v : { ...v, sessions: v.sessions.map((s) => (s.status === 'đang chạy' ? { ...s, status: 'đang nghỉ' as const } : s)) };
     });
   }
 }

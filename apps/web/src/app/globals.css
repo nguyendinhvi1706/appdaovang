@@ -6,21 +6,39 @@ body {
   @apply bg-surface text-gray-200;
 }
 
-.card {
-  @apply bg-panel border border-border rounded-xl p-4;
-}
+/* Nằm trong lớp components để class của Tailwind đặt ngay trên thẻ luôn thắng */
+@layer components {
+  .card {
+    @apply bg-panel border border-border rounded-xl p-4;
+  }
 
-.btn {
-  @apply px-4 py-2 rounded-lg bg-accent text-black font-semibold hover:opacity-90 transition disabled:opacity-50;
-}
+  .btn {
+    @apply inline-flex min-h-[2.75rem] items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2 font-semibold text-black transition hover:opacity-90 disabled:opacity-50;
+  }
+  /* Nút phụ, viền mảnh */
+  .btn-line {
+    @apply inline-flex min-h-[2.75rem] items-center justify-center gap-2 rounded-lg border border-border px-4 py-2 text-sm text-gray-200 transition-colors hover:border-accent disabled:opacity-60;
+  }
+  /* Link trong câu chữ */
+  .link {
+    @apply text-accent underline-offset-4 hover:underline;
+  }
 
-.input {
-  /* 16px trên điện thoại để iPhone không tự phóng to khi chạm vào ô nhập */
-  @apply w-full px-3 py-2 rounded-lg bg-surface border border-border focus:border-accent outline-none text-base md:text-sm;
+  .input {
+    /* 16px trên điện thoại để iPhone không tự phóng to khi chạm vào ô nhập */
+    @apply w-full px-3 py-2 rounded-lg bg-surface border border-border focus:border-accent outline-none text-base md:text-sm;
+  }
 }
 
 html {
   -webkit-tap-highlight-color: transparent;
+}
+
+a:focus-visible,
+button:focus-visible,
+summary:focus-visible {
+  outline: 2px solid #d4a017;
+  outline-offset: 2px;
 }
 
 body {

@@ -41,7 +41,7 @@ export class IncidentLog {
     return this.safe('Ghi sự cố', async () => {
       const rows = await this.load(), old = rows.find((r) => r.key === e.key && !r.resolvedAt), now = new Date();
       if (!old) {
-        this.log.warn(e.text);
+        this.log.log(e.text); // có thể là chuyện riêng của một người, nên không để mức cảnh báo kẻo lọt vào Nhật ký lỗi chung
         rows.unshift(await this.prisma.healthEvent.create({ data: e }));
         for (let i = rows.length - 1; i >= KEEP; i--) if (rows[i].resolvedAt) rows.splice(i, 1);
         return;

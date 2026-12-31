@@ -1,9 +1,9 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
-import AppShell from '@/components/AppShell';
+import Page from '@/components/Page';
 import ThesisCard, { Thesis } from '@/components/ThesisCard';
 import VerifyPanel from '@/components/VerifyPanel';
-import { api } from '@/lib/api';
+import { Icon, Loaded, Panel, Skeleton, Stale } from '@/components/ui';
+import { useLoad } from '@/lib/useLoad';
 
 type Pt = { date: string; value: number };
 type Rate = { id: string; name: string; last: Pt | null; change5dBp: number | null } | null;
@@ -35,24 +35,8 @@ function RateTile({ r, label, hint }: { r: Rate; label: string; hint: string }) 
 }
 
 export default function ThesisPage() {
-  const [t, setT] = useState<Thesis | null>(null);
-  const [m, setM] = useState<Macro | null>(null);
-  const [err, setErr] = useState('');
-  const [loading, setLoading] = useState(true);
-
-  const load = useCallback(async () => {
-    setErr('');
-    const [a, b] = await Promise.allSettled([api<Thesis>('/ai/thesis/XAUUSD'), api<Macro>('/market/macro')]);
-    if (a.status === 'fulfilled') setT(a.value); else setErr(a.reason?.message ?? 'Lỗi tải luận điểm');
-    if (b.status === 'fulfilled') setM(b.value);
-    setLoading(false);
-  }, []);
-
-  useEffect(() => {
-    load();
-    const id = setInterval(load, 120_000);
-    return () => clearInterval(id);
-  }, [load]);
+  const thesis = useLoad<Thesis>('/ai/thesis/XAUUSD', 120), macro = useLoad<Macro>('/market/macro', 120), t = thesis.data, m = macro.data;
+  const load = () => { thesis.reload(); macro.reload(); };
 
   const s0 = m?.surprises[0];
   const y10 = m?.rates.y10?.change5dBp, ry = m?.rates.real10?.change5dBp, dd = m?.dxy?.change5dPct;
@@ -70,22 +54,14 @@ export default function ThesisPage() {
   ] : [];
 
   return (
-    <AppShell>
-      <div className="flex items-center gap-3 flex-wrap mb-1">
-        <h1 className="text-2xl font-bold">Luận điểm XAUUSD</h1>
-        {t && <span className="text-xs text-gray-500 ml-auto">Giá {t.price} · cập nhật {new Date(t.time).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} · tự làm mới 2 phút</span>}
-      </div>
-      <p className="text-sm text-gray-400 mb-4">Theo giáo trình Macro → Forex / XAUUSD: Bối cảnh → Thiên hướng → Xác nhận. Mọi điểm số do hệ thống tính từ dữ liệu thật.</p>
-
-      {loading && <div className="card text-gray-400">Đang chấm điểm luận điểm…</div>}
-      {err && <div className="card text-red-400 text-sm">❌ {err}</div>}
-
-      {t && (
+    <Page title="Luận điểm" desc={<>Chấm theo giáo trình Macro sang XAUUSD: bối cảnh, thiên hướng, rồi xác nhận. Điểm do code tính từ dữ liệu thật.{t && ` Giá ${t.price}, số liệu lúc ${new Date(t.time).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}.`}</>}>
+      {thesis.error && t && <Stale className="mb-4" />}
+      {!t ? <div className="card"><Loaded load={thesis} skeleton={<div className="space-y-4"><Skeleton className="h-7 w-56" /><Skeleton className="h-3" /><Skeleton className="h-40" /></div>}>{() => null}</Loaded></div> : (
         <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
           <div className="lg:col-span-3 space-y-4">
             <ThesisCard t={t} onChanged={load} />
             <div className="card">
-              <h2 className="font-semibold mb-2">Checklist (Bài 15) — hệ thống tự trả lời</h2>
+              <h2 className="font-semibold mb-2">Mười câu cần trả lời trước khi vào lệnh</h2>
               <ol className="space-y-2">
                 {checklist.map(([q, a], i) => (
                   <li key={q} className="flex gap-2 text-sm">
@@ -98,6 +74,7 @@ export default function ThesisPage() {
           </div>
 
           <div className="lg:col-span-2 space-y-4">
+            {!m && <Panel title="Bối cảnh vĩ mô"><Loaded load={macro}>{() => null}</Loaded></Panel>}
             {m && (
               <div className="card space-y-3">
                 <h2 className="font-semibold">Bối cảnh vĩ mô</h2>
@@ -108,7 +85,7 @@ export default function ThesisPage() {
                   <RateTile r={m.rates.breakeven10} label="Breakeven 10Y" hint="cần FRED_API_KEY" />
                   <div className="rounded-lg bg-panel border border-border p-2.5 col-span-2">
                     <div className="text-[11px] text-gray-500">DXY {m.dxy ? `(${m.dxy.source} · ${m.dxy.asOf})` : ''}</div>
-                    {m.dxy?.fallback && <div className="text-[10px] text-yellow-400">Đang dùng nguồn dự phòng (có độ trễ) — DXY thật sẽ có sau 1–2 phút khi server vừa khởi động.</div>}
+                    {m.dxy?.fallback && <div className="text-[10px] text-amber-300">Đang dùng nguồn dự phòng (có độ trễ) — DXY thật sẽ có sau 1–2 phút khi server vừa khởi động.</div>}
                     <div className="flex items-baseline gap-1.5 mt-0.5">
                       <span className="text-lg font-bold tabular-nums">{m.dxy?.value ?? '—'}</span>
                       {m.dxy?.change5dPct != null && <span className={`text-xs tabular-nums ${arrowCls(m.dxy.change5dPct, 0.3)}`}>{arrow(m.dxy.change5dPct, 0.3)} {sign(m.dxy.change5dPct)}% / 5 phiên</span>}
@@ -140,7 +117,7 @@ export default function ThesisPage() {
                     </div>
                   )) : <p className="text-xs text-gray-500">Không còn tin USD mức cao nào trong tuần này.</p>}
                 </div>
-                {m.errors.map((e) => <p key={e} className="text-[11px] text-yellow-400">⚠ {e}</p>)}
+                {m.errors.map((e) => <p key={e} className="text-[11px] text-amber-300">{e}</p>)}
               </div>
             )}
 
@@ -148,7 +125,7 @@ export default function ThesisPage() {
               <h2 className="font-semibold mb-2">3 tình huống bắt buộc đứng ngoài</h2>
               {t.standAside.map((s) => (
                 <div key={s.rule} className="flex gap-2 text-sm py-1.5 border-b border-border/50 last:border-0">
-                  <span>{s.active ? '⛔' : '✅'}</span>
+                  <Icon name={s.active ? 'alert' : 'check'} className={`mt-0.5 h-4 w-4 ${s.active ? 'text-red-300' : 'text-emerald-400'}`} />
                   <div className="min-w-0"><div className={s.active ? 'text-red-300 font-semibold' : 'text-gray-200'}>{s.rule}</div><div className="text-xs text-gray-500">{s.detail}</div></div>
                 </div>
               ))}
@@ -158,6 +135,6 @@ export default function ThesisPage() {
           </div>
         </div>
       )}
-    </AppShell>
+    </Page>
   );
 }

@@ -4,10 +4,16 @@ import { join } from 'path';
 import { sane, settle, watch } from './open';
 
 // Lấy danh sách trang từ chính menu của app, nên thêm trang mới là tự được kiểm
-const menu = readFileSync(join(__dirname, '../../apps/web/src/components/AppShell.tsx'), 'utf8');
+const menu = readFileSync(join(__dirname, '../../apps/web/src/lib/nav.ts'), 'utf8');
 const pages = [...new Set([...menu.matchAll(/href: '(\/[a-z-]+)'/g)].map((m) => m[1]))];
 
-test('menu có đủ trang', () => { expect(pages.length).toBeGreaterThanOrEqual(19); });
+/** Mọi đường dẫn từng có trong menu cũ. Rút menu còn mười khu thì các trang này vẫn phải mở được từ menu mới. */
+const OLD = '/today /lab /models /accounts /bot /journal /risk /market /agents /history /monitor /ai /thesis /volatility /chart /smc /calendar /news /dashboard /backtest /replay /watchlist /community /marketplace'.split(' ');
+test('menu có mười khu và đủ mọi trang cũ', () => {
+  expect(menu.match(/\{ name: '/g)).toHaveLength(10);
+  expect(pages.length).toBe(OLD.length + 1);
+  expect([...OLD, '/settings'].filter((p) => !pages.includes(p))).toEqual([]);
+});
 
 for (const path of pages) {
   test(`trang ${path}`, async ({ page }) => {

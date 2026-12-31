@@ -11,5 +11,6 @@ import { AiService } from './ai.service';
   imports: [MarketModule, TelegramModule, Mt5LiveModule, ComputeModule],
   controllers: [AiController, CronController],
   providers: [AiService],
+  exports: [AiService],
 })
 export class AiModule {}

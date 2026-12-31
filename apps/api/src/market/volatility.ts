@@ -34,7 +34,7 @@ export type Volatility = {
   atrD1: number | null;
   adr14: number | null;
   today: { high: number | null; low: number | null; range: number | null; pctOfAdr: number | null; projUp: number | null; projDown: number | null };
-  sessions: { id: string; name: string; hours: string; avgRange: number | null; todayRange: number | null; status: 'chưa mở' | 'đang chạy' | 'đã xong'; pctOfAvg: number | null }[];
+  sessions: { id: string; name: string; hours: string; avgRange: number | null; todayRange: number | null; status: 'chưa mở' | 'đang chạy' | 'đã xong' | 'đang nghỉ'; pctOfAvg: number | null }[];
   hourly: { vnHour: number; avgRange: number; samples: number }[];
   daily: { date: string; range: number; up: boolean }[];
 };

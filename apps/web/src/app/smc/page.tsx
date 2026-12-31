@@ -1,7 +1,9 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createChart, ColorType, IChartApi, ISeriesApi, UTCTimestamp } from 'lightweight-charts';
-import AppShell from '@/components/AppShell';
+import ChartCover from '@/components/ChartCover';
+import Page from '@/components/Page';
+import { Segmented } from '@/components/ui';
 import { api } from '@/lib/api';
 
 type Candle = { time: number; open: number; high: number; low: number; close: number };
@@ -50,7 +52,7 @@ export default function SmcPage() {
   const roRef = useRef<ResizeObserver | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
-  const dataRef = useRef<SmcData | null>(null);
+  const dataRef = useRef<SmcData | null>(null), wanted = useRef('');
 
   const [symbol, setSymbol] = useState('XAUUSD');
   const [interval, setIntervalV] = useState<(typeof intervals)[number]>('1h');
@@ -224,9 +226,13 @@ export default function SmcPage() {
   }, [draw]);
 
   const load = useCallback(async () => {
+    // Đổi mã hay khung thì bỏ nến cũ, và câu trả lời của lần chọn trước về muộn thì không nhận nữa
+    const key = `${symbol}|${interval}`;
+    if (wanted.current !== key) { wanted.current = key; dataRef.current = null; setInfo(''); }
     setLoading(true); setError('');
     try {
       const data = await api<SmcData>(`/smc/${symbol}?interval=${interval}`);
+      if (wanted.current !== key) return;
       dataRef.current = data;
       applyData();
       setInfo(
@@ -235,9 +241,9 @@ export default function SmcPage() {
           : data.spot != null ? `Khớp giá spot ${data.spot.toFixed(2)}` : '',
       );
     } catch (err: any) {
-      setError(err.message);
+      if (wanted.current === key) setError(err.message);
     } finally {
-      setLoading(false);
+      if (wanted.current === key) setLoading(false);
     }
   }, [symbol, interval, applyData]);
 
@@ -280,43 +286,29 @@ export default function SmcPage() {
   useEffect(() => { requestAnimationFrame(draw); }, [toggles, draw]);
 
   return (
-    <AppShell>
-      <div className="flex items-center gap-3 flex-wrap mb-3">
-        <h1 className="text-2xl font-bold">SMC</h1>
-        <select className="input w-auto" value={symbol} onChange={(e) => setSymbol(e.target.value)}>
-          {symbols.map((s) => <option key={s}>{s}</option>)}
-        </select>
-        <div className="flex rounded-lg border border-border overflow-hidden">
-          {intervals.map((iv) => (
-            <button key={iv} onClick={() => setIntervalV(iv)}
-              className={`px-3 py-1.5 text-sm ${interval === iv ? 'bg-accent text-black font-semibold' : 'hover:bg-panel'}`}>
-              {iv}
-            </button>
-          ))}
-        </div>
-        {loading && <span className="text-sm text-gray-400">Đang tải...</span>}
-        {error && <span className="text-sm text-red-400">{error}</span>}
-        {!loading && !error && info && <span className="text-xs text-gray-500">{info}</span>}
-      </div>
+    <Page title="SMC" desc={info || 'Vùng lệnh, khoảng trống giá và chỗ phá cấu trúc, do code tự đánh dấu.'}
+      side={<select className="input w-auto" aria-label="Mã" value={symbol} onChange={(e) => setSymbol(e.target.value)}>{symbols.map((s) => <option key={s}>{s}</option>)}</select>}>
+      <div className="mb-3 max-w-md"><Segmented label="Khung giờ" value={interval} options={intervals.map((x) => [x, x] as const)} onChange={setIntervalV} /></div>
 
-      <div className="flex gap-3 flex-wrap mb-3 text-sm">
+      <div className="mb-3 flex flex-wrap gap-x-5 text-sm">
         {toggleDefs.map(([key, label]) => (
-          <label key={key} className="flex items-center gap-1.5 cursor-pointer select-none">
-            <input type="checkbox" checked={toggles[key]}
+          <label key={key} className="flex min-h-[2.5rem] cursor-pointer select-none items-center gap-2">
+            <input type="checkbox" className="h-4 w-4 accent-[#d4a017]" checked={toggles[key]}
               onChange={(e) => { setToggles({ ...toggles, [key]: e.target.checked }); if (key === 'struct') load(); }} />
             {label}
           </label>
         ))}
       </div>
 
-      <div className="card p-0 relative overflow-hidden" style={{ height: 'calc(100vh - 220px)', minHeight: 420 }}>
+      <div className="card p-0 relative overflow-hidden" style={{ height: 'calc(100dvh - 20rem)', minHeight: 420 }}>
         <div ref={initChart} className="absolute inset-0" />
         <canvas ref={canvasRef} className="absolute inset-0 pointer-events-none" />
+        <ChartCover error={error} loading={loading} first={!dataRef.current} onRetry={load} />
       </div>
       <p className="text-xs text-gray-500 mt-2">
         OB xanh/đỏ = Order Block bull/bear · FVG xanh dương/cam = Fair Value Gap · Nét đứt EQH/EQL = vùng thanh khoản · Vùng mờ = đã mitigated. Session/Kill Zone chỉ hiện ở khung ≤ 1h.
         Cyclical Extreme (Fisher Transform) là dải oscillator ở đáy chart — chấm xanh/đỏ đánh dấu điểm Fisher cắt tín hiệu ngay từ vùng cực trị (công thức Ehlers công khai, không phải hộp đen).
       </p>
-    </AppShell>
+    </Page>
   );
 }

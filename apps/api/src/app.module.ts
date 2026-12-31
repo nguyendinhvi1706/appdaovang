@@ -25,6 +25,7 @@ import { BacktestModule } from './backtest/backtest.module';
 import { SharedModule } from './shared/shared.module';
 import { MarketplaceModule } from './marketplace/marketplace.module';
 import { TelegramModule } from './telegram/telegram.module';
+import { SettingsModule } from './settings/settings.module';
 
 /** Máy chủ còn sống không và đang chạy bản code nào. Không chạm database để không đánh thức Neon. */
 @Controller('health')
@@ -63,6 +64,7 @@ class HealthController {
     SharedModule,
     MarketplaceModule,
     TelegramModule,
+    SettingsModule,
   ],
 })
 export class AppModule {}

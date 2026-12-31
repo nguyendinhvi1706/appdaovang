@@ -2,8 +2,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import AppShell from '@/components/AppShell';
-import { Dot, Icon, Loaded, Meter, Panel, Skeleton, Switch } from '@/components/ui';
-import { api } from '@/lib/api';
+import { Dot, Icon, Loaded, Meter, Panel, Skeleton } from '@/components/ui';
 import { hm, num } from '@/lib/daily';
 import { stamp } from '@/lib/market';
 import { Event, Overview, summary } from '@/lib/monitor';
@@ -44,7 +43,7 @@ export default function MonitorPage() {
           {load.data && <div className="min-w-0 space-y-4">
             <Brakes o={load.data} />
             <Accounts o={load.data} />
-            <Tell o={load.data} reload={load.reload} />
+            <Tell o={load.data} />
           </div>}
         </div>
       </div>
@@ -93,14 +92,11 @@ function Accounts({ o }: { o: Overview }) {
   );
 }
 
-function Tell({ o, reload }: { o: Overview; reload: () => void }) {
-  const [busy, setBusy] = useState(false), [msg, setMsg] = useState('');
-  const set = async (alerts: boolean) => { setBusy(true); setMsg(''); try { await api('/daily/prefs', { method: 'POST', body: JSON.stringify({ alerts }) }); } catch (e: any) { setMsg(`Chưa đổi được: ${e.message}`); } finally { setBusy(false); reload(); } };
+function Tell({ o }: { o: Overview }) {
+  const { linked, on } = o.telegram;
   return (
-    <Panel title="Nhắn Telegram" icon="alert">
-      {!o.telegram.linked && <p className="mb-2 text-sm leading-relaxed text-amber-300">Bạn chưa nối Telegram nên app chưa nhắn được. Nối ở trang AI Trader, mục Setup lệnh.</p>}
-      <Switch on={o.telegram.on} busy={busy} onChange={set} label="Nhắn khi có sự cố" hint="Từ nửa đêm tới 7 giờ sáng chỉ nhắn chuyện nặng. Tắt ở đây không ảnh hưởng tin báo lệnh." />
-      {msg && <p role="alert" className="mt-2 text-sm text-red-400">{msg}</p>}
+    <Panel title="Nhắn Telegram" icon="send" side={<Link href="/settings#telegram" className="link">Cài đặt</Link>}>
+      <p className={`text-sm leading-relaxed ${linked && on ? 'text-gray-300' : 'text-amber-300'}`}>{!linked ? 'Bạn chưa nối Telegram nên app chưa nhắn được.' : on ? 'Có sự cố thì app nhắn bạn. Từ nửa đêm tới 7 giờ sáng chỉ nhắn chuyện nặng.' : 'Bạn đã tắt tin báo sự cố, app chỉ ghi vào sổ.'}</p>
     </Panel>
   );
 }

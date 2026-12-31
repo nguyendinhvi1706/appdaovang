@@ -2,10 +2,12 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import AppShell from '@/components/AppShell';
+import Capital from '@/components/Capital';
 import { DayEvents, DayStatus } from '@/components/DayBoard';
 import { DayReport, OlderReports } from '@/components/DayReport';
 import LiveRecord from '@/components/LiveRecord';
 import SessionChart from '@/components/SessionChart';
+import { Failure, Panel, Skeleton } from '@/components/ui';
 import type { Board } from '@/lib/agents';
 import { api } from '@/lib/api';
 import { dayName, DayState, headline, hm, left, num, px, rText, rTone, type Today } from '@/lib/daily';
@@ -40,10 +42,8 @@ export default function TodayPage() {
     <AppShell>
       <div className="mx-auto max-w-xl xl:max-w-6xl">
         {d ? <Head d={d} now={now} err={err} /> : (
-          <div className="py-12 text-center text-gray-400" aria-live="polite">
-            {err ? <>Chưa tải được: {err}.<br /><button className="btn mt-4" onClick={load}>Tải lại</button></>
-              : slow ? 'Máy chủ đang khởi động, có thể mất một phút.' : 'Đang tải...'}
-          </div>
+          err ? <div className="card"><Failure text={err} onRetry={load} /></div>
+            : <div className="space-y-4" aria-busy="true"><span className="sr-only">Đang tải</span><Skeleton className="h-4 w-32" /><Skeleton className="h-9 w-4/5" /><Skeleton className="h-4 w-3/5" />{slow && <p className="text-sm text-gray-400">Máy chủ đang khởi động, có thể mất một phút.</p>}<Skeleton className="h-56 w-full" /></div>
         )}
         {/* Điện thoại: một cột, thứ tự theo order-*. Máy tính: lệnh phiên Mỹ và lịch tin bên trái, báo cáo bên phải. */}
         <div className="mt-4 flex flex-col gap-4 xl:grid xl:grid-cols-2 xl:items-start">
@@ -54,7 +54,7 @@ export default function TodayPage() {
             </>}
             {more && <DayEvents load={rest} now={now} className="order-4" />}
             {d && <>
-              <Capital d={d} onChange={setD} />
+              <Panel title="Vốn và rủi ro" icon="scale" side={<Link href="/settings#von" className="link">Cài đặt</Link>} className="order-5"><Capital d={d} onChange={setD} /></Panel>
               <div className="order-6"><LiveRecord score={d.score} /></div>
               <Why d={d} />
             </>}
@@ -160,35 +160,6 @@ function Row({ k, v, hint, copy }: { k: string; v: string; hint?: string; copy?:
         ) : <span className="pr-16">{v}</span>}
       </dd>
     </div>
-  );
-}
-
-const RISKS = [0.25, 0.5, 1];
-function Capital({ d, onChange }: { d: Today; onChange: (d: Today) => void }) {
-  const [cap, setCap] = useState<string | null>(null);
-  const [msg, setMsg] = useState('');
-  const save = async (body: object) => {
-    try { onChange(await api<Today>('/daily/prefs', { method: 'POST', body: JSON.stringify(body) })); setMsg('Đã lưu'); setCap(null); setTimeout(() => setMsg(''), 2000); }
-    catch (e: any) { setMsg(`Chưa lưu được: ${e.message}`); }
-  };
-  const v = cap ?? (d.prefs.capital ? String(d.prefs.capital) : '');
-  const n = Number(v.replace(/[.,\s]/g, ''));
-  return (
-    <section className="card order-5">
-      <h2 className="font-semibold">Vốn và rủi ro</h2>
-      <div className="grid grid-cols-2 gap-3 mt-3">
-        <label className="block text-sm text-gray-400">Vốn (USD)
-          <input className="input mt-1 tabular-nums text-gray-200" inputMode="numeric" value={v} placeholder={d.size.from === 'mt5' ? `${num(d.size.capital)} từ MT5` : 'Ví dụ 5000'}
-            onChange={(e) => setCap(e.target.value)} onBlur={() => { if (cap !== null && Number.isFinite(n)) save({ capital: n }); }} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
-        </label>
-        <div className="text-sm text-gray-400">Rủi ro mỗi lệnh
-          <div className="grid grid-cols-3 gap-1 bg-surface border border-border rounded-lg p-1 mt-1" role="radiogroup" aria-label="Rủi ro mỗi lệnh">
-            {RISKS.map((r) => <button key={r} role="radio" aria-checked={d.prefs.riskPct === r} onClick={() => save({ riskPct: r })} className={`min-h-[34px] rounded-md tabular-nums ${d.prefs.riskPct === r ? 'bg-panel text-accent font-semibold' : ''}`}>{String(r).replace('.', ',')}%</button>)}
-          </div>
-        </div>
-      </div>
-      <p className="text-xs text-gray-500 mt-3" aria-live="polite">{msg || (d.size.from === 'mt5' ? 'Đang lấy vốn từ tài khoản MT5 đã nối. Nhập số khác nếu muốn.' : 'Để trống thì app lấy vốn từ tài khoản MT5 đã nối.')}</p>
-    </section>
   );
 }
 

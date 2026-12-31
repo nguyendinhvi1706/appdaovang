@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { keyBook, troubleOf } from '../common/key-book';
 import { MarketService } from './market.service';
 
 /**
@@ -89,8 +90,9 @@ export class MacroService implements OnModuleInit {
     if (!key) return [];
     return this.cached(`fred:${id}:${limit}`, 3 * 3600_000, async () => {
       const url = `${FRED}/series/observations?series_id=${id}&api_key=${key}&file_type=json&sort_order=desc&limit=${limit}`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
-      if (!res.ok) throw new Error(`FRED ${id}: HTTP ${res.status}`);
+      const res = await fetch(url, { signal: AbortSignal.timeout(15_000) }).catch((e) => { keyBook.bad('fred', 'MANG'); throw e; });
+      if (!res.ok) { keyBook.bad('fred', troubleOf(res.status, await res.text().catch(() => ''))); throw new Error(`FRED ${id}: HTTP ${res.status}`); }
+      keyBook.ok('fred');
       const json: any = await res.json();
       return (json.observations ?? [])
         .filter((o: any) => o.value !== '.' && o.value != null)
@@ -128,6 +130,8 @@ export class MacroService implements OnModuleInit {
   // ---------------- Lịch Forex Factory ----------------
   private calGood: { at: number; data: CalEvent[] } | null = null; // bản tốt gần nhất
   private calBackoffUntil = 0;
+  /** Lịch tin đang dùng được không, cho trang Cài đặt. null: chưa gọi lần nào từ lúc khởi động. */
+  calendarState(): { ok: boolean; at: number | null } | null { return this.calGood || this.calBackoffUntil ? { ok: !!this.calGood && Date.now() >= this.calBackoffUntil, at: this.calGood?.at ?? null } : null; }
 
   /** Lịch tuần này: gọi thẳng Forex Factory → lỗi (hay gặp 429 do IP Render dùng chung) thì qua
    *  proxy trên Vercel (/api/ff-calendar, cache 30 phút) → vẫn lỗi thì dùng bản tốt gần nhất (≤ 12h). */

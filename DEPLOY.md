@@ -61,11 +61,11 @@ Cấu hình ngay trong app, không cần vào Render:
 
 1. Trên Telegram, chat với **@BotFather** → gõ `/newbot` → đặt tên hiển thị và username (phải kết thúc bằng `bot`, VD `appdaovang_bot`)
 2. BotFather trả về một **token** dạng `123456:ABC-...` → copy lại, và ghi nhớ **username** (không có `@`)
-3. Vào app → mục **AI Trader → Setup lệnh** → thẻ "📲 Báo lệnh qua Telegram" → dán Token + Username vào form → "💾 Lưu cấu hình bot"
-4. Bấm "🔗 Kết nối Telegram" → bot sẽ tự nhắn xác nhận khi liên kết xong (không cần redeploy, có hiệu lực ngay)
+3. Vào app → **Cài đặt → Telegram** → dán token → "Lưu token". App tự hỏi Telegram tên bot.
+4. Bấm "Kết nối Telegram" → bot sẽ tự nhắn xác nhận khi liên kết xong (không cần redeploy, có hiệu lực ngay)
 5. Từ giờ mỗi lần tạo setup mới, khớp entry, thắng hoặc thua đều có tin nhắn báo tự động — kể cả lúc không mở app (server tự quét nền mỗi ~90 giây trong lúc đang thức)
 
-Nếu chưa cấu hình, thẻ Telegram trong app tự hiện form nhập — không ảnh hưởng gì đến các tính năng khác. (Vẫn có thể đặt qua biến môi trường `TELEGRAM_BOT_TOKEN`/`TELEGRAM_BOT_USERNAME` trên Render nếu muốn, nhưng không bắt buộc nữa.)
+Nếu chưa cấu hình, mục Telegram trong app tự hiện form nhập — không ảnh hưởng gì đến các tính năng khác. (Vẫn có thể đặt qua biến môi trường `TELEGRAM_BOT_TOKEN`/`TELEGRAM_BOT_USERNAME` trên Render nếu muốn, nhưng không bắt buộc nữa.)
 
 ## Bước 7 — Nến giá spot thật cho AI Setup lệnh (khuyến nghị)
 
@@ -83,7 +83,7 @@ Không phải làm gì thêm. Sau khi deploy khoảng một phút, máy chủ t�
 
 Xem tiến độ ở trang **Thị trường**, hoặc mở `https://<địa chỉ API>/api/health` và nhìn mục `data`: `kho` là `XONG` nghĩa là đã nạp đủ, `ghiToi` là ngày gần nhất đã ghi. Mục `ramMB.dinh` là mức bộ nhớ cao nhất từ lúc khởi động, Render cho tối đa 512. Đo trên máy bị ép còn 512 MB và 0,1 CPU: nạp lịch sử tốn 247 MB, backtest toàn bộ kho tốn nhiều nhất 339 MB.
 
-Muốn bỏ kho nến thì tắt công tắc “Dùng kho nến” ở trang Thị trường. Muốn xoá hẳn thì quay lại bản code cũ rồi chạy ba dòng SQL ghi ở đầu file `apps/api/prisma/migrations/20261226140000_data_store/migration.sql`.
+Muốn bỏ kho nến thì tắt công tắc “Dùng kho nến” ở Cài đặt → Nguồn dữ liệu. Muốn xoá hẳn thì quay lại bản code cũ rồi chạy ba dòng SQL ghi ở đầu file `apps/api/prisma/migrations/20261226140000_data_store/migration.sql`.
 
 ## Agent phân tích
 
@@ -97,7 +97,7 @@ Báo cáo đọc ở trang **Hôm nay**, nhật ký từng bước ở trang **A
 
 Đo trên máy bị ép còn 0,1 CPU, AI trả lời sau 1,5 giây: lượt đầu 7,6 giây, các lượt sau khoảng 4 giây.
 
-Muốn dừng thì tắt công tắc “Cho agent chạy” ở trang Agent. Muốn xoá hẳn thì quay lại bản code cũ rồi chạy các dòng SQL ghi ở đầu ba file sau, theo đúng thứ tự: `apps/api/prisma/migrations/20261227110000_eval_runs/migration.sql`, `apps/api/prisma/migrations/20261227070000_reports/migration.sql` rồi `apps/api/prisma/migrations/20261227040000_agent_runs/migration.sql`.
+Muốn dừng thì tắt công tắc “Cho agent chạy” ở Cài đặt → Agent. Muốn xoá hẳn thì quay lại bản code cũ rồi chạy các dòng SQL ghi ở đầu ba file sau, theo đúng thứ tự: `apps/api/prisma/migrations/20261227110000_eval_runs/migration.sql`, `apps/api/prisma/migrations/20261227070000_reports/migration.sql` rồi `apps/api/prisma/migrations/20261227040000_agent_runs/migration.sql`.
 
 ## Chấm mô hình
 
@@ -137,11 +137,15 @@ git add . && git commit -m "update" && git push
 ```
 Vercel + Render tự deploy lại khi push. Xong.
 
+## Cài đặt
+
+Bản có trang Cài đặt không thêm bảng nào. Lần chạy đầu, token bot Telegram trong database được đổi sang bản mã. Muốn quay về bản code cũ hơn thì sau khi quay về phải dán lại token bot, vì bản cũ không đọc được bản mã.
+
 ## Bảo mật
 
 - **Đăng ký tự khoá** khi đã có tài khoản đầu tiên. Muốn mở lại, thêm biến `ALLOW_REGISTER` = `true` trên Render, dùng xong xoá đi.
 - **Quên mật khẩu**: thêm biến `RESET_PASSWORD` = `email:mật khẩu mới` (8 ký tự trở lên) trên Render, chờ máy chủ khởi động lại rồi đăng nhập. Xong phải xoá biến này.
-- `JWT_SECRET` phải là chuỗi ngẫu nhiên dài. Đổi biến này thì mọi máy phải đăng nhập lại.
-- Trang **Tài khoản → Bảo mật** trong app báo những điểm còn hở.
+- `JWT_SECRET` phải là chuỗi ngẫu nhiên dài. Đổi biến này thì mọi máy phải đăng nhập lại, và phải dán lại token bot Telegram ở Cài đặt → Telegram, vì token được mã hoá bằng chính chuỗi này.
+- Mục **Cài đặt → Bảo mật** trong app báo những điểm còn hở.
 - Khoá API chỉ đặt trong Render → Environment, không ghi vào code vì kho code đang công khai.
 - Ảnh nhật ký và file đính kèm nằm trong database (bảng `StoredFile`, tối đa 3 MB mỗi file, 80 MB mỗi tài khoản).

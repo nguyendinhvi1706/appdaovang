@@ -1,4 +1,7 @@
+import { Logger } from '@nestjs/common';
 import { XMLParser } from 'fast-xml-parser';
+
+const log = new Logger('Nguồn tin');
 
 /** Đọc tin từ nhiều nguồn RSS. Một nguồn chặn hay sập thì các nguồn còn lại vẫn có tin. */
 export type NewsItem = { title: string; link: string; pubDate: string; description: string; source: string };
@@ -66,7 +69,7 @@ export class NewsReader {
         this.status[s.name] = items.length;
       } catch (e: any) {
         this.status[s.name] = String(e?.name === 'TimeoutError' ? 'quá 12 giây' : e?.cause?.code ?? e?.message ?? e).slice(0, 80);
-        console.warn(`[news] ${s.name}: ${this.status[s.name]}`);
+        log.warn(`${s.name}: ${this.status[s.name]}`);
       }
     }));
     const all = mergeNews([...this.last.values()]);

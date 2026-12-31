@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createChart, ColorType, IChartApi, UTCTimestamp } from 'lightweight-charts';
-import AppShell from '@/components/AppShell';
+import Page from '@/components/Page';
 import { api } from '@/lib/api';
 import { num, rText, rTone } from '@/lib/daily';
 import { fullDate, tfName } from '@/lib/market';
@@ -60,8 +60,8 @@ const defaults = {
 const strategyLabels: Record<string, string> = {
   ema_cross: 'EMA Cross', rsi_reversion: 'RSI đảo chiều', smc_bos: 'SMC BOS',
   cyclical_extreme: 'Cyclical Extreme (Fisher)', grid_369: 'Lưới 369 (kiểm chứng)',
-  live_smc: '⭐ Setup lệnh thật — SMC', live_sk: '⭐ Setup lệnh thật — SK System',
-  live_ict: '⭐ ICT (quét thanh khoản + Killzone)',
+  live_smc: 'Setup lệnh thật — SMC', live_sk: 'Setup lệnh thật — SK System',
+  live_ict: 'ICT (quét thanh khoản + Killzone)',
 };
 
 /** Ba cách tạo setup đang có trong app: thuật toán tự chọn điểm vào, cắt lỗ và chốt lời */
@@ -295,11 +295,10 @@ export default function BacktestPage() {
   ] as const : [];
 
   return (
-    <AppShell>
-      <h1 className="text-2xl font-bold mb-4">Backtest</h1>
+    <Page title="Backtest" desc="Chạy thử một chiến lược trên nến quá khứ, đã trừ phí. Lãi trong quá khứ không hứa hẹn gì cho ngày mai.">
 
       <div className="card grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-3 mb-4 text-sm">
-        <label>Symbol
+        <label>Mã
           <select className="input mt-1" value={form.symbol} onChange={(e) => setForm((f) => ({ ...f, symbol: e.target.value, maxBars: e.target.value === 'XAUUSD' ? f.maxBars : Math.min(f.maxBars, 50000) }))}>
             {['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'BTC-USD'].map((x) => <option key={x}>{x}</option>)}
           </select>
@@ -316,14 +315,14 @@ export default function BacktestPage() {
             <option value="smc_bos">SMC BOS</option>
             <option value="cyclical_extreme">Cyclical Extreme (Fisher)</option>
             <option value="grid_369">Lưới 369 (kiểm chứng)</option>
-            <option value="live_smc">⭐ Setup lệnh thật — SMC</option>
-            <option value="live_sk">⭐ Setup lệnh thật — SK System</option>
-            <option value="live_ict">⭐ ICT (quét thanh khoản + Killzone)</option>
+            <option value="live_smc">Setup lệnh thật — SMC</option>
+            <option value="live_sk">Setup lệnh thật — SK System</option>
+            <option value="live_ict">ICT (quét thanh khoản + Killzone)</option>
           </select>
         </label>
         {about && (
           <p className="col-span-full text-xs leading-relaxed text-gray-400 lg:col-span-3">
-            {about} Các ô SL và RR không áp dụng, chỉ <b>Risk %</b> và <b>Vốn ban đầu</b> có tác dụng. Nên chạy khung <b>15m</b> cho khớp với bản chạy thật.
+            {about} Các ô SL và RR không áp dụng, chỉ <b>Rủi ro</b> và <b>Vốn ban đầu</b> có tác dụng. Nên chạy khung <b>15m</b> cho khớp với bản chạy thật.
           </p>
         )}
         {form.strategy === 'ema_cross' && (<>
@@ -347,9 +346,9 @@ export default function BacktestPage() {
             Pha lưới (anchor)<input className="input mt-1" type="number" step="1" value={form.grid369Anchor} onChange={(e) => set('grid369Anchor', +e.target.value)} />
           </label>
         </>)}
-        <label>SL (×ATR)<input className="input mt-1" type="number" step="0.5" value={form.slAtrMult} onChange={(e) => set('slAtrMult', +e.target.value)} /></label>
-        <label>RR (TP)<input className="input mt-1" type="number" step="0.5" value={form.rr} onChange={(e) => set('rr', +e.target.value)} /></label>
-        <label>Risk %<input className="input mt-1" type="number" step="0.5" value={form.riskPercent} onChange={(e) => set('riskPercent', +e.target.value)} /></label>
+        <label>Cắt lỗ (× ATR)<input className="input mt-1" type="number" step="0.5" value={form.slAtrMult} onChange={(e) => set('slAtrMult', +e.target.value)} /></label>
+        <label>Lời trên lỗ (RR)<input className="input mt-1" type="number" step="0.5" value={form.rr} onChange={(e) => set('rr', +e.target.value)} /></label>
+        <label>Rủi ro (%)<input className="input mt-1" type="number" step="0.5" value={form.riskPercent} onChange={(e) => set('riskPercent', +e.target.value)} /></label>
         <label>Vốn ban đầu<input className="input mt-1" type="number" value={form.initialBalance} onChange={(e) => set('initialBalance', +e.target.value)} /></label>
         <label className="col-span-2 md:col-span-1" title="Càng nhiều nến thì càng nhiều lệnh, kết luận càng đáng tin.">
           Độ sâu dữ liệu
@@ -362,16 +361,16 @@ export default function BacktestPage() {
           </select>
         </label>
         <div className="col-span-full flex flex-wrap gap-2">
-          <button className="btn min-w-[11rem] flex-1 sm:flex-none" onClick={run} disabled={loading}>{loading ? 'Đang chạy...' : '▶ Chạy backtest'}</button>
+          <button className="btn min-w-[11rem] flex-1 sm:flex-none" onClick={run} disabled={loading}>{loading ? 'Đang chạy...' : 'Chạy backtest'}</button>
           {result && (
-            <button className="min-h-[2.75rem] rounded-lg border border-border px-4 hover:border-accent" onClick={share}>
-              {shared ? '✅ Đã chia sẻ' : '📤 Chia sẻ'}
+            <button className="btn-line" onClick={share}>
+              {shared ? 'Đã chia sẻ' : 'Chia sẻ'}
             </button>
           )}
         </div>
       </div>
 
-      {error && <p role="alert" className="text-red-400 mb-4">{error}</p>}
+      {error && <p role="alert" className="mb-4 text-sm text-red-400">{error}</p>}
       {loading && <Progress job={job} gold={form.symbol === 'XAUUSD'} onStop={stop}
         note={form.maxBars < ALL ? '' : form.strategy === 'live_smc' ? ' trên toàn bộ kho nến, mất khoảng 10 phút' : ' trên toàn bộ kho nến'} />}
 
@@ -382,7 +381,7 @@ export default function BacktestPage() {
             {statCards.map(([label, value, good]) => (
               <div key={label as string} className="card">
                 <div className="text-xs text-gray-400">{label}</div>
-                <div className={`text-lg font-bold mt-1 ${good ? 'text-green-400' : 'text-red-400'}`}>{value}</div>
+                <div className={`text-lg font-bold mt-1 ${good ? 'text-emerald-400' : 'text-red-400'}`}>{value}</div>
               </div>
             ))}
           </div>
@@ -391,7 +390,7 @@ export default function BacktestPage() {
             const ci = confidence(s!.totalTrades, s!.expectancyR, s!.stdDevR);
             if (!ci) return null;
             const inconclusive = ci.lo < 0 && ci.hi > 0;
-            const tone = inconclusive ? ['border-amber-500/40', 'text-amber-400'] : ci.lo > 0 ? ['border-green-500/40', 'text-green-400'] : ['border-red-500/40', 'text-red-400'];
+            const tone = inconclusive ? ['border-amber-500/40', 'text-amber-400'] : ci.lo > 0 ? ['border-green-500/40', 'text-emerald-400'] : ['border-red-500/40', 'text-red-400'];
             return (
               <div className={`card mb-4 border ${tone[0]}`}>
                 <div className="text-xs text-gray-400">Độ tin cậy thống kê — {s!.totalTrades} lệnh
@@ -402,10 +401,10 @@ export default function BacktestPage() {
                 </div>
                 <div className="text-xs text-gray-400 mt-1 leading-relaxed">
                   {inconclusive
-                    ? '⚠️ Khoảng này CHỨA số 0 — cỡ mẫu chưa đủ để phân biệt chiến lược này với một chiến lược vô dụng. Lợi nhuận hiển thị (dù dương hay âm) có thể hoàn toàn do may rủi. Hãy tăng độ sâu dữ liệu để có nhiều lệnh hơn trước khi kết luận.'
+                    ? 'Khoảng này chứa số 0: cỡ mẫu chưa đủ để phân biệt chiến lược này với một chiến lược vô dụng. Lợi nhuận hiển thị (dù dương hay âm) có thể hoàn toàn do may rủi. Hãy tăng độ sâu dữ liệu để có nhiều lệnh hơn trước khi kết luận.'
                     : ci.lo > 0
-                      ? '✅ Khoảng này nằm hoàn toàn trên 0 — kỳ vọng dương khó giải thích bằng may rủi. Vẫn cần kiểm chứng ngoài mẫu trước khi tin dùng thật.'
-                      : '❌ Khoảng này nằm hoàn toàn dưới 0 — chiến lược lỗ một cách có hệ thống, không phải xui.'}
+                      ? 'Khoảng này nằm hoàn toàn trên 0: kỳ vọng dương khó giải thích bằng may rủi. Vẫn cần kiểm chứng ngoài mẫu trước khi tin dùng thật.'
+                      : 'Khoảng này nằm hoàn toàn dưới 0: chiến lược lỗ một cách có hệ thống, không phải xui.'}
                 </div>
               </div>
             );
@@ -430,7 +429,7 @@ export default function BacktestPage() {
                         <td className="text-center">{h.trades}</td>
                         <td className="text-center">{h.winRate}%</td>
                         <td className="text-center">{h.profitFactor ?? '∞'}</td>
-                        <td className={`text-center font-bold ${h.expectancyR > 0 ? 'text-green-400' : 'text-red-400'}`}>
+                        <td className={`text-center font-bold ${h.expectancyR > 0 ? 'text-emerald-400' : 'text-red-400'}`}>
                           {h.expectancyR > 0 ? '+' : ''}{h.expectancyR}R
                         </td>
                       </tr>
@@ -439,9 +438,9 @@ export default function BacktestPage() {
                 </table>
                 <div className="text-xs text-gray-400 mt-2 leading-relaxed">
                   {flipped
-                    ? '❌ Nửa đầu lãi nhưng nửa sau lỗ — dấu hiệu điển hình của việc khớp nhiễu quá khứ (overfitting). Đừng tin kết quả tổng.'
+                    ? 'Nửa đầu lãi nhưng nửa sau lỗ: dấu hiệu điển hình của việc khớp nhiễu quá khứ (overfitting). Đừng tin kết quả tổng.'
                     : bothPositive
-                      ? '✅ Dương ở CẢ HAI nửa — đây là điều kiện tối thiểu để một lợi thế đáng được xem xét (chưa phải bằng chứng đủ).'
+                      ? 'Dương ở cả hai nửa: đây là điều kiện tối thiểu để một lợi thế đáng được xem xét (chưa phải bằng chứng đủ).'
                       : 'Kết quả trái chiều hoặc âm — chưa có dấu hiệu của lợi thế bền vững.'}
                 </div>
               </div>
@@ -465,12 +464,12 @@ export default function BacktestPage() {
                 {result!.trades.map((t, i) => (
                   <tr key={i} className="border-b border-border last:border-0">
                     <td className="p-2 text-gray-500">{hidden + i + 1}</td>
-                    <td className={`p-2 font-semibold ${t.direction === 'BUY' ? 'text-green-400' : 'text-red-400'}`}>{t.direction}</td>
+                    <td className={`p-2 font-semibold ${t.direction === 'BUY' ? 'text-emerald-400' : 'text-red-400'}`}>{t.direction}</td>
                     <td className="p-2 text-gray-400">{new Date(t.entryTime * 1000).toLocaleString('vi-VN')}</td>
                     <td className="p-2">{t.entryPrice}</td>
                     <td className="p-2">{t.exitPrice}</td>
-                    <td className={`p-2 ${t.r >= 0 ? 'text-green-400' : 'text-red-400'}`}>{t.r >= 0 ? '+' : ''}{t.r.toFixed(2)}</td>
-                    <td className={`p-2 ${t.r >= 0 ? 'text-green-400' : 'text-red-400'}`}>{t.r >= 0 ? '+' : '-'}{Math.abs(t.pnl)}$</td>
+                    <td className={`p-2 ${t.r >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>{t.r >= 0 ? '+' : ''}{t.r.toFixed(2)}</td>
+                    <td className={`p-2 ${t.r >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>{t.r >= 0 ? '+' : '-'}{Math.abs(t.pnl)}$</td>
                     <td className="p-2 text-gray-400">{t.reason}</td>
                   </tr>
                 ))}
@@ -482,6 +481,6 @@ export default function BacktestPage() {
       {!s && !loading && !error && (
         <div className="card text-center text-gray-500 py-10">Cấu hình chiến lược rồi bấm "Chạy backtest".</div>
       )}
-    </AppShell>
+    </Page>
   );
 }

@@ -25,7 +25,7 @@ test('đọc được dự báo phiên đang chạy, chạm vào cột nào thì
   await expect(card.getByRole('heading', { name: /^Phiên thứ ba 8\/12 có thể đi khoảng$/ })).toBeVisible();
   await expect(card.getByText(/^\d+ ?USD$/).first()).toBeVisible();
   await expect(card.getByText(/^Đã đi \d+ USD, bằng \d+% mức đoán$/)).toBeVisible();
-  await expect(card.getByText(/^Phiên này đóng cửa lúc 05:00, còn 6 giờ\./)).toBeVisible();
+  await expect(card.getByText(/^Phiên này đóng cửa lúc 05:00, còn (6 giờ|5 giờ \d+ phút)\./)).toBeVisible();
   await expect(card.getByText(/^Chạy thật: bắt đầu tính từ phiên 28\/12/)).toBeVisible();
   const chart = card.getByRole('slider'), at = async (part: number) => { const b = (await chart.boundingBox())!; await page.touchscreen.tap(b.x + b.width * part, b.y + b.height / 2); };
   await chart.scrollIntoViewIfNeeded();

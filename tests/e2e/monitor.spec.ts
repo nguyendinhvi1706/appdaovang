@@ -6,18 +6,18 @@ const box = (page: Page, name: string) => page.getByRole('region', { name, exact
 /** Sửa câu trả lời của máy chủ để dựng những tình huống hiếm */
 const fake = (page: Page, path: string, edit: (o: any) => void) => page.route(`**/api${path}`, async (r) => { const res = await r.fetch(), o = await res.json(); edit(o); await r.fulfill({ response: res, json: o }); });
 
-test('giám sát: đủ sáu chuyện, ba phanh, tắt bật được phần nhắn Telegram', async ({ page }) => {
+test('giám sát: đủ sáu chuyện, ba phanh, chưa nối Telegram thì chỉ sang Cài đặt', async ({ page }) => {
   const errors = await watch(page);
   await expect.poll(async () => (await (await page.request.get(`${API}/api/health`)).json()).giamSat.xemLuc, { timeout: 60_000 }).toBeTruthy();
   await page.goto('/monitor');
   const main = box(page, 'Tình hình lúc này');
   for (const name of ['Dữ liệu nến', 'Nguồn giá, tin, vĩ mô', 'AI viết báo cáo', 'Lượt phân tích', 'Mô hình và luật', 'Tài khoản MT5']) await expect(main.getByText(name, { exact: true })).toBeVisible();
-  await expect(main.getByText('Xem lần cuối lúc 23:00.')).toBeVisible();
+  await expect(main.getByText(/^Xem lần cuối lúc 23:\d\d\.$/)).toBeVisible();
   await expect(box(page, 'Phanh').getByRole('progressbar')).toHaveCount(3);
   await expect(box(page, 'Nhắn Telegram').getByText(/^Bạn chưa nối Telegram/)).toBeVisible();
-  const sw = page.getByRole('switch', { name: /^Nhắn khi có sự cố/ });
-  await expect(sw).toHaveAttribute('aria-checked', 'true'); await sw.click(); await expect(sw).toHaveAttribute('aria-checked', 'false'); await sw.click(); await expect(sw).toHaveAttribute('aria-checked', 'true');
   await settle(page); await sane(page);
+  await box(page, 'Nhắn Telegram').getByRole('link', { name: 'Cài đặt' }).click();
+  await expect(page.getByRole('heading', { name: 'Telegram' })).toBeVisible();
   expect(errors).toEqual([]);
 });
 

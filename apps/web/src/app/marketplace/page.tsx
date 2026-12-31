@@ -1,206 +1,92 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
-import AppShell from '@/components/AppShell';
+import { useDeferredValue, useState } from 'react';
+import Page from '@/components/Page';
+import { Blank, Filter, Icon, Loaded, Oops } from '@/components/ui';
 import { api, fetchFile, isStored } from '@/lib/api';
+import { num } from '@/lib/daily';
+import { useAction } from '@/lib/useAction';
+import { useLoad } from '@/lib/useLoad';
 
 type Item = {
-  id: string; category: string; title: string; description?: string; content: string;
-  fileUrl?: string; fileName?: string; version: string; downloads: number;
-  createdAt: string; author: string; isMine: boolean;
-  ratingCount: number; avgRating: number | null; myRating: number | null;
+  id: string; category: string; title: string; description?: string; content: string; fileUrl?: string; fileName?: string; version: string; downloads: number;
+  createdAt: string; author: string; isMine: boolean; ratingCount: number; avgRating: number | null; myRating: number | null;
 };
+const CATS = [['', 'Tất cả'], ['INDICATOR', 'Chỉ báo'], ['EA', 'Bot (EA)'], ['TEMPLATE', 'Mẫu'], ['SCRIPT', 'Script'], ['AI_PROMPT', 'Câu lệnh AI'], ['JOURNAL', 'Mẫu nhật ký']] as const;
+const NAME: Record<string, string> = Object.fromEntries(CATS);
 
-const CATS = [
-  ['', 'Tất cả', '🛒'], ['INDICATOR', 'Indicator', '📊'], ['EA', 'EA', '🤖'],
-  ['TEMPLATE', 'Template', '📋'], ['SCRIPT', 'Script', '📜'],
-  ['AI_PROMPT', 'AI Prompt', '💬'], ['JOURNAL', 'Trading Journal', '📓'],
-] as const;
-const catLabel: Record<string, string> = Object.fromEntries(CATS.map(([v, l]) => [v, l]));
-const catIcon: Record<string, string> = Object.fromEntries(CATS.map(([v, , i]) => [v, i]));
-
-function Stars({ value, onRate }: { value: number | null; onRate: (s: number) => void }) {
+export default function MarketplacePage() {
+  const [cat, setCat] = useState<string>(''), [q, setQ] = useState(''), find = useDeferredValue(q), [form, setForm] = useState(false), [open, setOpen] = useState<string | null>(null), [note, setNote] = useState('');
+  const load = useLoad<Item[]>(`/marketplace?${new URLSearchParams({ ...(cat && { category: cat }), ...(find && { q: find }) })}`), { busy, error, run } = useAction();
+  const act = (id: string, fn: () => Promise<unknown>) => { setNote(''); return run(id, () => fn().then(load.reload)); };
+  /** File trỏ thẳng vào GitHub nên không mất khi máy chủ cập nhật */
+  const seed = () => act('mau', async () => { const r = await api<{ created: number }>('/marketplace/seed', { method: 'POST' }); setNote(r.created ? `Đã nạp ${r.created} EA mẫu.` : 'Các EA mẫu đã có sẵn rồi.'); });
+  const get = (it: Item) => act(`tai:${it.id}`, async () => {
+    const r = await api<{ fileUrl?: string; content: string }>(`/marketplace/${it.id}/download`, { method: 'POST' });
+    if (isStored(r.fileUrl)) {
+      const url = URL.createObjectURL(await fetchFile(r.fileUrl)), a = document.createElement('a');
+      a.href = url; a.download = it.fileName ?? 'file'; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } else if (r.fileUrl && /^https:\/\//.test(r.fileUrl)) window.open(r.fileUrl, '_blank', 'noopener');
+    else if (r.fileUrl) throw new Error('File cũ đã mất khi app cập nhật. Người đăng cần đăng lại file này.');
+    else if (it.category === 'AI_PROMPT') { await navigator.clipboard.writeText(r.content); setNote(`Đã chép “${it.title}”.`); }
+    else setOpen(it.id);
+  });
   return (
-    <span className="inline-flex">
-      {[1, 2, 3, 4, 5].map((s) => (
-        <button key={s} onClick={() => onRate(s)} title={`${s} sao`}
-          className={`text-sm ${value != null && s <= value ? 'text-accent' : 'text-gray-600'} hover:text-accent`}>
-          ★
-        </button>
-      ))}
-    </span>
+    <Page title="Chợ công cụ" desc="Chỉ báo, bot và mẫu mọi người chia sẻ miễn phí. Đọc kỹ rồi chạy thử trên tài khoản demo trước, app không kiểm tra các file này."
+      side={<><button className="btn-line" onClick={seed} disabled={!!busy}>{busy === 'mau' ? 'Đang nạp' : 'Nạp EA mẫu'}</button><button className="btn" aria-expanded={form} onClick={() => setForm(!form)}>{form ? 'Đóng' : <><Icon name="plus" className="h-4 w-4" />Đăng</>}</button></>}>
+      {form && <Form onDone={() => { setForm(false); load.reload(); }} />}
+      <div className="mb-4 flex flex-wrap items-center gap-3"><Filter label="Loại công cụ" value={cat} options={CATS} onChange={setCat} /><input className="input sm:max-w-56" type="search" aria-label="Tìm công cụ" placeholder="Tìm công cụ" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+      <Oops text={error} className="mb-3" />
+      {note && !error && <p role="status" className="mb-3 text-sm text-emerald-300">{note}</p>}
+      {!load.data?.length ? <section className="card"><Loaded load={load}>{() => <Blank>{cat || find ? 'Không có công cụ nào khớp.' : 'Chưa có công cụ nào. Bấm Nạp EA mẫu để có sẵn vài con bot chạy thử.'}</Blank>}</Loaded></section> : (
+        <Loaded load={load}>
+          {(items) => (
+            <ul className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {items.map((it) => (
+                <li key={it.id} className="card text-sm">
+                  <div className="flex items-start gap-2">
+                    <div className="min-w-0 flex-1"><h2 className="text-base font-semibold text-gray-100 [overflow-wrap:anywhere]">{it.title}</h2><p className="mt-0.5 text-xs text-gray-500">{NAME[it.category] ?? it.category}, bản {it.version}, {it.isMine ? 'bạn đăng' : it.author}, {num(it.downloads)} lượt tải</p></div>
+                    {it.isMine && <button disabled={!!busy} aria-label={`Xoá ${it.title}`} onClick={() => { if (confirm('Xoá công cụ này?')) act('xoa', () => api(`/marketplace/${it.id}`, { method: 'DELETE' })); }} className="-mr-2 -mt-2 grid h-11 w-11 shrink-0 place-items-center text-gray-500 hover:text-red-400"><Icon name="trash" className="h-[1.125rem] w-[1.125rem]" /></button>}
+                  </div>
+                  {it.description && <p className="mt-2 leading-relaxed text-gray-300 [overflow-wrap:anywhere]">{it.description}</p>}
+                  <div className="mt-1 flex items-center gap-2"><Stars value={it.myRating} busy={!!busy} onRate={(stars) => act('sao', () => api(`/marketplace/${it.id}/rate`, { method: 'POST', body: JSON.stringify({ stars }) }))} /><span className="text-xs text-gray-500">{it.avgRating != null ? `${it.avgRating} trên 5, ${it.ratingCount} người chấm` : 'Chưa ai chấm'}</span></div>
+                  <div className="mt-2 flex gap-2">
+                    <button className="btn flex-1" disabled={!!busy} onClick={() => get(it)}>{busy === `tai:${it.id}` ? 'Đang tải' : it.fileUrl ? 'Tải file' : it.category === 'AI_PROMPT' ? 'Chép câu lệnh' : 'Mở'}</button>
+                    <button className="btn-line" aria-expanded={open === it.id} onClick={() => setOpen(open === it.id ? null : it.id)}>{open === it.id ? 'Thu gọn' : 'Chi tiết'}</button>
+                  </div>
+                  {open === it.id && <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-surface p-3 text-xs leading-relaxed [overflow-wrap:anywhere]">{it.content}</pre>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Loaded>
+      )}
+    </Page>
   );
 }
 
-export default function MarketplacePage() {
-  const [items, setItems] = useState<Item[]>([]);
-  const [cat, setCat] = useState('');
-  const [q, setQ] = useState('');
-  const [expanded, setExpanded] = useState<string | null>(null);
-  const [showForm, setShowForm] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [copied, setCopied] = useState<string | null>(null);
-  const [seeding, setSeeding] = useState(false);
+function Stars({ value, busy, onRate }: { value: number | null; busy: boolean; onRate: (s: number) => void }) {
+  return <span className="-ml-1 inline-flex">{[1, 2, 3, 4, 5].map((s) => { const on = value != null && s <= value; return <button key={s} disabled={busy} onClick={() => onRate(s)} aria-label={`Chấm ${s} sao`} className={`grid h-10 w-7 place-items-center hover:text-accent ${on ? 'text-accent' : 'text-gray-600'}`}><Icon name="star" solid={on} className="h-[1.125rem] w-[1.125rem]" /></button>; })}</span>;
+}
 
-  const load = useCallback(() => {
-    const params = new URLSearchParams();
-    if (cat) params.set('category', cat);
-    if (q) params.set('q', q);
-    api<Item[]>(`/marketplace?${params}`).then(setItems).catch(() => {});
-  }, [cat, q]);
-
-  useEffect(() => { load(); }, [load]);
-
-  /** Nạp sẵn 3 EA mẫu. File trỏ thẳng vào GitHub nên không mất khi Render deploy lại. */
-  async function seedSamples() {
-    setSeeding(true);
-    try {
-      const res = await api<{ created: number; skipped: number }>('/marketplace/seed', { method: 'POST' });
-      alert(res.created > 0
-        ? `Đã nạp ${res.created} EA mẫu vào Marketplace.`
-        : 'Các EA mẫu đã có sẵn rồi, không nạp trùng.');
-      load();
-    } catch (e: any) {
-      alert(e?.message || 'Không nạp được EA mẫu');
-    } finally {
-      setSeeding(false);
-    }
-  }
-
-  async function publish(e: React.FormEvent<HTMLFormElement>) {
+function Form({ onDone }: { onDone: () => void }) {
+  const { busy, error, run } = useAction();
+  const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setLoading(true);
-    try {
-      const fd = new FormData(e.currentTarget);
-      const file = fd.get('file') as File | null;
-      if (file && file.size === 0) fd.delete('file');
-      await api('/marketplace', { method: 'POST', body: fd });
-      setShowForm(false);
-      load();
-    } catch (err: any) {
-      alert(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function rate(it: Item, stars: number) {
-    setItems((prev) => prev.map((x) => x.id === it.id ? { ...x, myRating: stars } : x));
-    await api(`/marketplace/${it.id}/rate`, { method: 'POST', body: JSON.stringify({ stars }) }).then(load).catch(() => {});
-  }
-
-  async function download(it: Item) {
-    const res = await api<{ fileUrl?: string; content: string }>(`/marketplace/${it.id}/download`, { method: 'POST' });
-    if (isStored(res.fileUrl)) {
-      try {
-        const url = URL.createObjectURL(await fetchFile(res.fileUrl)), a = document.createElement('a');
-        a.href = url; a.download = it.fileName ?? 'file'; a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 5000);
-      } catch (e: any) { alert(e.message); }
-    } else if (res.fileUrl?.startsWith('https://')) {
-      window.open(res.fileUrl, '_blank', 'noopener');
-    } else if (res.fileUrl) {
-      alert('File cũ đã mất khi app cập nhật. Hãy đăng lại file này.');
-    } else if (it.category === 'AI_PROMPT') {
-      await navigator.clipboard.writeText(res.content);
-      setCopied(it.id);
-      setTimeout(() => setCopied(null), 2000);
-    } else {
-      setExpanded(it.id);
-    }
-    load();
-  }
-
-  async function remove(id: string) {
-    if (!confirm('Xóa sản phẩm này?')) return;
-    await api(`/marketplace/${id}`, { method: 'DELETE' });
-    load();
-  }
-
+    const fd = new FormData(e.currentTarget), file = fd.get('file');
+    if (file instanceof File && file.size === 0) fd.delete('file');
+    if (!fd.get('version')) fd.delete('version');
+    run('dang', () => api('/marketplace', { method: 'POST', body: fd }).then(onDone));
+  };
   return (
-    <AppShell>
-      <div className="flex items-center justify-between flex-wrap gap-2 mb-1">
-        <h1 className="text-2xl font-bold">🛒 Marketplace</h1>
-        <div className="flex gap-2">
-          <button className="px-3 py-2 rounded-lg border border-border hover:border-accent text-sm"
-            title="Nạp sẵn 3 EA mẫu (Setup A+, Breakout, DCA Grid) để tải về tự kiểm chứng trong MT5"
-            onClick={seedSamples} disabled={seeding}>
-            {seeding ? 'Đang nạp...' : '📦 Nạp EA mẫu'}
-          </button>
-          <button className="btn" onClick={() => setShowForm(!showForm)}>{showForm ? 'Đóng' : '+ Đăng sản phẩm'}</button>
-        </div>
-      </div>
-      <p className="text-sm text-gray-400 mb-4">100% miễn phí — cộng đồng chia sẻ công cụ cho nhau.</p>
-
-      {showForm && (
-        <form onSubmit={publish} className="card space-y-3 mb-4">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-            <select className="input" name="category" required>
-              {CATS.slice(1).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-            </select>
-            <input className="input md:col-span-2" name="title" placeholder="Tên sản phẩm" required maxLength={150} />
-            <input className="input" name="version" placeholder="Phiên bản (VD: 1.0)" maxLength={20} />
-          </div>
-          <input className="input" name="description" placeholder="Mô tả ngắn" maxLength={1000} />
-          <textarea className="input font-mono text-sm" name="content" rows={6} required maxLength={50000}
-            placeholder={'Nội dung:\n- Indicator/EA/Script: hướng dẫn cài đặt & sử dụng\n- AI Prompt: nội dung prompt\n- Template/Journal: cấu trúc, cách dùng'} />
-          <label className="text-sm text-gray-400 block">
-            File đính kèm (tùy chọn): .mq4 .mq5 .ex4 .ex5 .zip .txt .json .pine .py .csv .set .tpl — tối đa 3 MB
-            <input className="input mt-1" type="file" name="file"
-              accept=".mq4,.mq5,.ex4,.ex5,.zip,.txt,.json,.pine,.py,.csv,.set,.tpl" />
-          </label>
-          <button className="btn" disabled={loading}>{loading ? 'Đang đăng...' : 'Đăng sản phẩm'}</button>
-        </form>
-      )}
-
-      <div className="flex items-center gap-2 flex-wrap mb-4">
-        <div className="flex rounded-lg border border-border overflow-hidden flex-wrap">
-          {CATS.map(([v, l, i]) => (
-            <button key={v} onClick={() => setCat(v)}
-              className={`px-3 py-1.5 text-sm ${cat === v ? 'bg-accent text-black font-semibold' : 'hover:bg-panel'}`}>
-              {i} {l}
-            </button>
-          ))}
-        </div>
-        <input className="input w-56" placeholder="Tìm kiếm..." value={q} onChange={(e) => setQ(e.target.value)} />
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {items.map((it) => (
-          <div key={it.id} className="card flex flex-col">
-            <div className="flex items-start gap-2">
-              <span className="text-2xl">{catIcon[it.category]}</span>
-              <div className="min-w-0">
-                <div className="font-bold truncate">{it.title} <span className="text-xs text-gray-500 font-normal">v{it.version}</span></div>
-                <div className="text-xs text-gray-500">{catLabel[it.category]} · {it.author}{it.isMine && ' (bạn)'}</div>
-              </div>
-              {it.isMine && (
-                <button onClick={() => remove(it.id)} className="ml-auto text-gray-500 hover:text-red-400">✕</button>
-              )}
-            </div>
-            {it.description && <p className="text-sm text-gray-400 mt-2 line-clamp-2">{it.description}</p>}
-            <div className="flex items-center gap-2 mt-2 text-sm">
-              <Stars value={it.myRating} onRate={(s) => rate(it, s)} />
-              <span className="text-gray-500">{it.avgRating != null ? `${it.avgRating} (${it.ratingCount})` : 'chưa có đánh giá'}</span>
-              <span className="text-gray-500 ml-auto">⬇ {it.downloads}</span>
-            </div>
-            <div className="flex gap-2 mt-3 pt-3 border-t border-border">
-              <button className="btn flex-1 text-sm py-1.5" onClick={() => download(it)}>
-                {copied === it.id ? '✅ Đã copy' : it.fileUrl ? `⬇ Tải ${it.fileName ?? 'file'}` : it.category === 'AI_PROMPT' ? '📋 Copy prompt' : '📖 Xem'}
-              </button>
-              <button className="px-3 py-1.5 text-sm rounded-lg border border-border hover:border-accent"
-                onClick={() => setExpanded(expanded === it.id ? null : it.id)}>
-                {expanded === it.id ? '▲' : '▼'}
-              </button>
-            </div>
-            {expanded === it.id && (
-              <pre className="mt-2 p-3 bg-surface rounded-lg text-xs overflow-x-auto whitespace-pre-wrap border border-border max-h-64 overflow-y-auto">{it.content}</pre>
-            )}
-          </div>
-        ))}
-        {items.length === 0 && (
-          <div className="card text-center text-gray-500 py-10 col-span-full">Chưa có sản phẩm nào trong mục này.</div>
-        )}
-      </div>
-    </AppShell>
+    <form onSubmit={submit} className="card mb-4 grid gap-3 sm:grid-cols-4">
+      <label className="block text-sm text-gray-400">Loại<select className="input mt-1" name="category" required>{CATS.slice(1).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+      <label className="block text-sm text-gray-400 sm:col-span-2">Tên<input className="input mt-1" name="title" required maxLength={150} /></label>
+      <label className="block text-sm text-gray-400">Phiên bản<input className="input mt-1" name="version" placeholder="1.0" maxLength={20} /></label>
+      <label className="block text-sm text-gray-400 sm:col-span-4">Mô tả ngắn<input className="input mt-1" name="description" maxLength={1000} /></label>
+      <label className="block text-sm text-gray-400 sm:col-span-4">Cách cài và cách dùng, hoặc nội dung câu lệnh AI<textarea className="input mt-1 font-mono" name="content" rows={6} required maxLength={50000} /></label>
+      <label className="block text-sm text-gray-400 sm:col-span-4">File đính kèm, tối đa 3 MB<input className="input mt-1" type="file" name="file" accept=".mq4,.mq5,.ex4,.ex5,.zip,.txt,.json,.pine,.py,.csv,.set,.tpl" /></label>
+      <div className="sm:col-span-4"><Oops text={error} className="mb-3" /><button className="btn" disabled={!!busy}>{busy ? 'Đang đăng' : 'Đăng công cụ'}</button></div>
+    </form>
   );
 }

@@ -1,9 +1,10 @@
 'use client';
+import Link from 'next/link';
 import { useState } from 'react';
 import AppShell from '@/components/AppShell';
 import RunLog, { Issues } from '@/components/RunLog';
 import { Conflicts, Findings, Ladder, LeanIcon, Verdict } from '@/components/Reading';
-import { Dot, Icon, Loaded, Panel, Skeleton, Switch } from '@/components/ui';
+import { Dot, Icon, Loaded, Panel, Skeleton } from '@/components/ui';
 import { Finding, leanWord, Overview, Run, seconds, STEP, TRIGGER, VERDICT, whyNot } from '@/lib/agents';
 import { api } from '@/lib/api';
 import { dayName, hm } from '@/lib/daily';
@@ -13,15 +14,15 @@ import { Load, useLoad } from '@/lib/useLoad';
 export default function AgentsPage() {
   const [fast, setFast] = useState(false), load = useLoad<Overview>('/agents', fast ? 2 : 60), o = load.data;
   const [open, setOpen] = useState<Finding['id'] | null>(null), [busy, setBusy] = useState(false), [msg, setMsg] = useState('');
-  const send = async (path: string, body?: object) => {
+  const send = async () => {
     setBusy(true); setMsg('');
-    try { await api(path, { method: 'POST', ...(body ? { body: JSON.stringify(body) } : {}) }); } catch (e: any) { setMsg(e.message); } finally { setBusy(false); load.reload(); }
+    try { await api('/agents/run', { method: 'POST' }); } catch (e: any) { setMsg(e.message); } finally { setBusy(false); load.reload(); }
   };
   if (!!o?.running !== fast) setFast(!!o?.running); // đang chạy thì hỏi mỗi 2 giây, xong thì mỗi phút
   const pick = (id: Finding['id']) => { setOpen(id); requestAnimationFrame(() => document.getElementById(`y-${id}`)?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })); };
   // Điện thoại: bảng điều khiển nằm tận cuối trang, nên có thêm một nút chạy gọn ngay trên kết luận
   const quick = o && !whyNot(o, hm) && (
-    <button onClick={() => send('/agents/run')} disabled={busy || !!o.running} className="flex min-h-[2.5rem] shrink-0 items-center gap-1.5 rounded-lg border border-border px-3 text-sm text-gray-200 disabled:text-gray-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent lg:hidden">
+    <button onClick={send} disabled={busy || !!o.running} className="flex min-h-[2.5rem] shrink-0 items-center gap-1.5 rounded-lg border border-border px-3 text-sm text-gray-200 disabled:text-gray-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent lg:hidden">
       <Icon name="refresh" className={`h-4 w-4 ${o.running ? 'animate-spin motion-reduce:animate-none' : ''}`} />{o.running ? 'Đang chạy' : 'Chạy lại'}
     </button>
   );
@@ -58,9 +59,9 @@ export default function AgentsPage() {
 const Blank = () => <div className="space-y-4"><Skeleton className="h-4 w-1/2" /><Skeleton className="h-8 w-4/5" /><Skeleton className="h-16" /><Skeleton className="h-4 w-2/3" /></div>;
 
 /** Năm agent: việc của từng cái, lần chạy gần nhất ra sao, nút chạy tay và công tắc */
-function Control({ load, busy, msg, send }: { load: Load<Overview>; busy: boolean; msg: string; send: (path: string, body?: object) => void }) {
+function Control({ load, busy, msg, send }: { load: Load<Overview>; busy: boolean; msg: string; send: () => void }) {
   return (
-    <Panel title="Năm agent" icon="steps">
+    <Panel title="Năm agent" icon="steps" side={<Link href="/settings#agent" className="link">Cài đặt</Link>}>
       <Loaded load={load}>
         {(o) => {
           const no = whyNot(o, hm), left = o.manual.limit - o.manual.used, at = o.running ? o.agents.findIndex((a) => a.id === o.running!.agent) : -1;
@@ -81,9 +82,8 @@ function Control({ load, busy, msg, send }: { load: Load<Overview>; busy: boolea
                   );
                 })}
               </ol>
-              <button onClick={() => send('/agents/run')} disabled={busy || !!o.running || !!no} className="btn mt-3 flex min-h-[2.75rem] w-full items-center justify-center gap-2"><Icon name="play" className="h-4 w-4" />{o.running ? 'Đang chạy' : 'Chạy ngay'}</button>
+              <button onClick={send} disabled={busy || !!o.running || !!no} className="btn mt-3 flex min-h-[2.75rem] w-full items-center justify-center gap-2"><Icon name="play" className="h-4 w-4" />{o.running ? 'Đang chạy' : 'Chạy ngay'}</button>
               <p className="mt-2 text-xs leading-relaxed text-gray-500">{no ?? `Còn ${left} lượt bấm tay hôm nay. Lượt theo lịch không tính vào đây.`} {o.ai.closed ? `Lúc này không gọi AI được: ${o.ai.closed}. Báo cáo do code viết.` : `Các agent đã gọi AI ${o.ai.used} trên ${o.ai.limit} lần hôm nay.`}</p>
-              <div className="mt-3 border-t border-border pt-2"><Switch on={!o.off} busy={busy} onChange={(on) => send('/agents/switch', { on })} label="Cho agent chạy" hint={o.off ? 'Đang tắt. Kết quả cũ vẫn còn để xem.' : 'Tắt thì không chạy theo lịch và không bấm tay được. Các trang khác không đổi.'} /></div>
               {msg && <p role="alert" className={`mt-2 text-sm text-red-400 ${o.latest ? 'hidden lg:block' : ''}`}>{msg}</p>}
             </>
           );

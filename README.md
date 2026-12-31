@@ -54,7 +54,7 @@ pnpm exec playwright install chromium   # chỉ lần đầu
 pnpm test:e2e
 ```
 
-Thêm trang mới vào menu thì trang đó tự được kiểm. Thêm đường dẫn API mới mà quên khoá đăng nhập thì `access.spec.ts` báo hỏng.
+Thêm trang mới vào menu (`apps/web/src/lib/nav.ts`) thì trang đó tự được kiểm: mở được, không tràn, và đủ ba cảnh đang tải, máy chủ chết, mất mạng giữa chừng (`states.spec.ts`). Thêm đường dẫn API mới mà quên khoá đăng nhập thì `access.spec.ts` báo hỏng.
 
 ## Việc nặng chạy ở luồng riêng
 
@@ -71,7 +71,7 @@ Module `apps/api/src/data` giữ nến XAUUSD từ 05/2012 và lo mọi việc q
 - **Chỉ báo** (`indicators.ts`): nơi duy nhất có công thức EMA, RSI, ATR, MACD, Bollinger. Đừng chép ra chỗ khác, bài kiểm tra sẽ báo hỏng.
 - Nến nằm theo khối, mỗi dòng khoảng 2.800 nến nén lại, cả kho chừng 18 MB (`block.ts`, `store.ts`).
 
-Tắt công tắc “Dùng kho nến” ở trang Thị trường thì mọi trang quay về lấy nến thẳng từ nguồn như trước.
+Tắt công tắc “Dùng kho nến” ở Cài đặt → Nguồn dữ liệu thì mọi trang quay về lấy nến thẳng từ nguồn như trước.
 
 ## Phân tích và agent
 
@@ -115,6 +115,15 @@ Module `apps/api/src/evaluation` cho mọi mô hình thi trên cùng một kho n
 Phanh chung nằm ở `evaluation/brake.ts`: từ 20 lần chạy thật trở lên mà kém hơn cách đơn giản tới mức khó đổ cho xui thì ngừng. Mô hình biên độ bị phanh thì giấu dự báo, phần nhận định bị phanh thì báo cáo kèm lời nhắc. Luật phiên Mỹ giữ phanh riêng như cũ.
 
 `agents/score.ts` và `agents/history.service.ts` tự chấm báo cáo: so giá lúc viết với giá đúng giờ đó 1, 3 và 5 phiên sau, ghi vào các cột `ret1`, `ret3`, `ret5`, `outcome` có sẵn của `AnalysisReport`. Mỗi phiên chỉ tính bài đầu tiên. Không có bảng mới.
+
+## Giao diện và Cài đặt
+
+Menu có mười khu, khai báo ở `apps/web/src/lib/nav.ts`. Khu có nhiều trang thì các trang hiện thành hàng tab ở đầu màn hình. Địa chỉ các trang cũ giữ nguyên.
+
+- **Khung chung**: mọi trang dùng `components/Page.tsx`, lấy thẻ, nút, biểu tượng và trạng thái từ `components/ui.tsx`. Số liệu đi qua `useLoad` và `Loaded` để luôn có đủ đang tải, trống, lỗi, số cũ. Bấm nút thì dùng `useAction` để lỗi được nói ra. Không dùng emoji.
+- **Trang Cài đặt** (`/settings`, `apps/api/src/settings/`): một đường dẫn `GET /api/settings` gom tình trạng của tám mục. Việc đổi vẫn do từng phần tự làm. Khoá API chỉ nói đã đặt, chưa đặt hoặc đang lỗi, không trả về dù chỉ vài ký tự (`common/key-book.ts`).
+- **Token bot Telegram** được mã hoá bằng khoá suy ra từ `JWT_SECRET` trước khi vào database (`common/secret.ts`). Token lưu từ trước tự đổi sang bản mã ở lần đọc đầu tiên.
+- **Nhật ký lỗi** (`common/error-book.ts`) giữ 60 loại lỗi gần nhất trong RAM. Mọi dòng đều qua `scrub()` để xoá khoá, mật khẩu, email. Thêm biến bí mật mới trên Render thì thêm tên vào `SECRETS`.
 
 ## AI Trader
 

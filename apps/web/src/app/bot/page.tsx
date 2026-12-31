@@ -1,12 +1,14 @@
 'use client';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import AppShell from '@/components/AppShell';
 import BotChart from '@/components/BotChart';
 import InstallGuide from '@/components/InstallGuide';
+import Page from '@/components/Page';
+import { Loaded, Skeleton, Stale } from '@/components/ui';
 import SessionBotCard from '@/components/SessionBotCard';
 import { CopyBox } from '@/components/Mt5Setup';
 import { api } from '@/lib/api';
+import { useLoad } from '@/lib/useLoad';
 import { breakEven, KIND, sampleBot, type Bot, type BotConfig, type BotEvent } from '@/lib/mt5bot';
 import { ago, fmt, signed, tone } from '@/lib/mt5live';
 
@@ -16,23 +18,8 @@ const STATE = {
 } as const;
 
 export default function BotPage() {
-  const [bots, setBots] = useState<Bot[] | null>(null);
-  const [id, setId] = useState('');
-  const [err, setErr] = useState('');
-  const [msg, setMsg] = useState('');
-  const [demo, setDemo] = useState(false);
-
-  const load = useCallback(async () => {
-    try { setBots(await api<Bot[]>('/mt5-bot')); setErr(''); } catch (e: any) { setErr(e.message || 'Không tải được số liệu'); }
-  }, []);
-  useEffect(() => {
-    if (demo) return;
-    load();
-    const t = setInterval(() => { if (!document.hidden) load(); }, 2000);
-    const wake = () => { if (!document.hidden) load(); };
-    document.addEventListener('visibilitychange', wake);
-    return () => { clearInterval(t); document.removeEventListener('visibilitychange', wake); };
-  }, [load, demo]);
+  const [demo, setDemo] = useState(false), load = useLoad<Bot[]>(demo ? null : '/mt5-bot', 2), bots = load.data, { reload } = load;
+  const [id, setId] = useState(''), [msg, setMsg] = useState('');
 
   const mock = useMemo(() => (demo ? sampleBot() : null), [demo]);
   const bot = mock ?? bots?.find((b) => b.id === id) ?? bots?.[0];
@@ -42,23 +29,21 @@ export default function BotPage() {
     try {
       await api(`/mt5-bot/${encodeURIComponent(bot.id)}/command`, { method: 'POST', body: JSON.stringify({ action, config }) });
       setMsg('');
-      load();
+      reload();
       return true;
     } catch (e: any) { setMsg(e.message); return false; }
-  }, [bot, demo, load]);
+  }, [bot, demo, reload]);
 
   return (
-    <AppShell>
-      <div className="max-w-6xl mx-auto space-y-4">
-        <h1 className="text-2xl font-bold">Bot{bot ? ` ${KIND[bot.kind].name}` : ''}</h1>
+    <Page title={bot ? `Bot ${KIND[bot.kind].name}` : 'Bot'} desc="Ba bot chạy trong MT5, chỉ dùng tài khoản demo. Chúng tách hẳn khỏi agent và AI.">
+      <div className="space-y-4">
         {demo && (
           <div className="rounded-xl border border-accent/60 bg-accent/10 px-4 py-3 text-sm flex items-center justify-between gap-3">
             <span><b>Số liệu mẫu</b>, không phải kết quả của bot.</span>
             <button className="text-accent font-semibold shrink-0" onClick={() => { setDemo(false); setMsg(''); }}>Thoát</button>
           </div>
         )}
-        {err && !demo && <div className="card text-sm text-red-400">Chưa tải được số liệu mới: {err}. App sẽ tự thử lại.</div>}
-        {!bots && !err && !demo && <div className="card text-gray-400">Đang tải...</div>}
+        {!demo && (bots ? load.error && <Stale /> : <div className="card"><Loaded load={load} skeleton={<div className="space-y-3"><Skeleton className="h-5 w-40" /><Skeleton className="h-10 w-52" /><Skeleton className="h-40" /></div>}>{() => null}</Loaded></div>)}
         {bots && !bot && <><SessionBotCard /><Setup onSample={() => setDemo(true)} /></>}
 
         {!demo && bots && bots.length > 1 && (
@@ -88,7 +73,7 @@ export default function BotPage() {
         )}
         {bot && !demo && <SessionBotCard />}
       </div>
-    </AppShell>
+    </Page>
   );
 }
 
@@ -110,14 +95,14 @@ function Session({ bot }: { bot: Bot }) {
       <div className="flex items-center justify-between gap-3 text-sm text-gray-400">
         <span className="flex items-center gap-2 min-w-0">
           <span className={`w-2 h-2 rounded-full shrink-0 ${bot.online ? s.c : 'bg-gray-500'}`} />
-          <span className="truncate">{bot.online ? s.t : `Ngoại tuyến · số liệu ${ago(bot.ageSec)}`}</span>
+          <span className="truncate">{bot.online ? s.t : `Ngoại tuyến, số liệu ${ago(bot.ageSec)}`}</span>
         </span>
         <Elapsed start={bot.start} running={bot.online && bot.state !== 'STOP'} />
       </div>
       <div className="mt-4 text-sm text-gray-400">Lãi/lỗ phiên, đã trừ mọi phí</div>
       <div className="flex items-baseline gap-3 flex-wrap">
         <span className={`text-4xl font-bold tabular-nums tracking-tight ${tone(net)}`}>{signed(net)}</span>
-        <span className="text-gray-400 tabular-nums">{bot.currency} · {pct > 0 ? '+' : ''}{pct.toFixed(2)}%</span>
+        <span className="text-gray-400 tabular-nums">{bot.currency}, {pct > 0 ? '+' : ''}{pct.toFixed(2)}%</span>
       </div>
       <div className="mt-4"><BotChart bot={bot} /></div>
     </section>
@@ -138,7 +123,7 @@ function Stats({ bot }: { bot: Bot }) {
         <Stat k="Số dư" v={fmt(bot.balance)} />
         <Stat k="Vốn (Equity)" v={fmt(bot.equity)} />
       </dl>
-      <div className="mt-4 text-xs text-gray-500 break-words">{[bot.symbol, bot.login, bot.server, 'Tài khoản demo'].filter(Boolean).join(' · ')}</div>
+      <div className="mt-4 text-xs text-gray-500 break-words">{[bot.symbol, bot.login, bot.server, 'Tài khoản demo'].filter(Boolean).join(', ')}</div>
     </section>
   );
 }
@@ -165,7 +150,7 @@ function Controls({ bot, send, msg }: { bot: Bot; send: (a: string) => Promise<b
       <p className="text-sm text-gray-400 mt-3 min-h-[20px]" aria-live="polite">
         {msg ? <span className="text-amber-300">{msg}</span>
           : !bot.online ? 'Mở MT5 trên máy tính hoặc VPS để điều khiển bot.'
-          : wait ? 'Đã gửi lệnh, đang chờ MT5 nhận...'
+          : wait ? 'Đã gửi lệnh, đang chờ MT5 nhận'
           : bot.note}
       </p>
     </section>
@@ -190,7 +175,7 @@ function Config({ bot, send }: { bot: Bot; send: (a: string, c?: BotConfig) => P
 
   return (
     <section className="card">
-      <h2 className="font-semibold">Cài đặt</h2>
+      <h2 className="font-semibold">Thông số bot</h2>
       <div className={`grid gap-1 bg-surface rounded-lg p-1 mt-3 text-sm ${modes.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`} role="radiogroup" aria-label="Kiểu vào lệnh">
         {modes.map(({ label: t }, m) => (
           <button key={m} role="radio" aria-checked={cur.mode === m} onClick={() => setMode(m)} className={`py-2 rounded-md ${cur.mode === m ? 'bg-panel text-accent font-semibold' : 'text-gray-400'}`}>{t}</button>
@@ -295,7 +280,7 @@ function Setup({ onSample }: { onSample: () => void }) {
         <h2 className="font-semibold text-lg">Nối bot DCA hoặc Lướt nhanh</h2>
         <p className="text-sm text-gray-400 mt-1 mb-5">Bot chỉ chạy tài khoản demo. <button className="text-accent underline" onClick={onSample}>Xem thử với số liệu mẫu</button></p>
         <ol className="list-decimal pl-5 space-y-4 text-sm">
-          <li>Lấy key ở <Link href="/accounts" className="text-accent underline">trang Tài khoản</Link>. Đã có key rồi thì dùng chung.</li>
+          <li>Lấy key ở <Link href="/settings#mt5" className="link">Cài đặt, mục Kết nối MT5</Link>. Đã có key rồi thì dùng chung.</li>
           <li>Trong MT5: Tools → Options → Expert Advisors, tick “Allow WebRequest for listed URL” và thêm:<CopyBox value="https://appdaovang-api-olkp.onrender.com" /></li>
           <li>Tải EA <a href={`${EA_URL}AppDaoVang_BotDCA.mq5`} target="_blank" rel="noreferrer" className="text-accent underline">DCA</a> hoặc <a href={`${EA_URL}AppDaoVang_BotLuot.mq5`} target="_blank" rel="noreferrer" className="text-accent underline">Lướt nhanh</a>, chép vào MQL5/Experts, mở bằng MetaEditor và nhấn F7.</li>
           <li>Bật nút Algo Trading, kéo EA vào biểu đồ vàng và dán key vào ô InpKey. Bot đứng chờ đến khi bạn bấm Chạy ở đây.</li>

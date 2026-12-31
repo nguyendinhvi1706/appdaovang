@@ -22,8 +22,9 @@ export default function HistoryPage() {
           <p className="mt-1 max-w-3xl text-sm leading-relaxed text-gray-400">Mọi báo cáo đã viết, và giá thật sự đi đâu sau 1, 3, 5 phiên. Báo cáo chỉ tả tình hình chứ không phải tín hiệu vào lệnh, nên chỗ này để biết nên tin phần nghiêng tăng hay giảm tới đâu.</p>
         </header>
         <div className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
-          <div className="min-w-0 space-y-4 lg:order-2">
-            <section className="card" aria-label="Tỷ lệ đúng">
+          {/* Điện thoại: tỷ lệ đúng, rồi các báo cáo, bảng chi tiết để cuối. Máy tính: bảng nằm cột phải. */}
+          <div className="contents min-w-0 lg:order-2 lg:block lg:space-y-4">
+            <section className="card order-1 min-w-0" aria-label="Tỷ lệ đúng">
               <Loaded load={load} skeleton={<div className="space-y-4"><Skeleton className="h-10" /><Skeleton className="h-12 w-32" /><Skeleton /><Skeleton className="h-4 w-4/5" /></div>}>
                 {(o) => <>
                   <Segmented label="Chấm sau" value={String(n)} options={AFTER.map((x) => [String(x), `Sau ${x} phiên`] as const)} onChange={(v) => setN(+v as After)} />
@@ -32,13 +33,13 @@ export default function HistoryPage() {
                 </>}
               </Loaded>
             </section>
-            {load.data && load.data.total > 0 && <>
+            {load.data && load.data.total > 0 && <div className="order-3 min-w-0 space-y-4">
               <Table title="Theo tháng" rows={load.data.months} name={monthName} n={n} />
               <Table title="Theo phiên bản AI" rows={load.data.versions} name={versionName} n={n} />
               <How />
-            </>}
+            </div>}
           </div>
-          <Panel title="Các báo cáo" icon="clock" className="min-w-0" side={load.data ? `${num(load.data.total)} bài` : undefined}>
+          <Panel title="Các báo cáo" icon="clock" className="order-2 min-w-0 lg:order-1" side={load.data ? `${num(load.data.total)} bài` : undefined}>
             <Loaded load={load} empty={(o) => !o.total && 'Chưa có báo cáo nào. Các agent viết báo cáo lúc 13:30 và 21:00 mỗi ngày giao dịch.'}>{(o) => <List o={o} />}</Loaded>
           </Panel>
         </div>

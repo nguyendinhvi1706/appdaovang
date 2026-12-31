@@ -9,7 +9,7 @@ type SV = { id: string; name: string; created: number; filled: number; wins: num
 type SetupBt = { from: string; to: string; spreadUsd: number; variants: SV[]; notes: string[] };
 type Bt = { from: string; to: string; days: number; ranAt: string; baselineLong: { hit5: number | null; avg5: number | null }; variants: Variant[]; notes: string[]; setups?: SetupBt };
 const rS = (x: number | null | undefined) => (x == null ? '—' : `${x > 0 ? '+' : ''}${x.toFixed(1)}R`);
-const rCls = (x: number | null | undefined) => (x == null ? 'text-gray-500' : x > 0 ? 'text-green-400' : x < 0 ? 'text-red-400' : 'text-gray-200');
+const rCls = (x: number | null | undefined) => (x == null ? 'text-gray-500' : x > 0 ? 'text-emerald-400' : x < 0 ? 'text-red-400' : 'text-gray-200');
 
 function SetupBlock({ sb }: { sb: SetupBt }) {
   const live = sb.variants[0];
@@ -45,7 +45,7 @@ type LogRes = { logs: Log[]; total: number; resolved: number; byGrade: Record<st
 
 const pct = (x: number | null | undefined) => (x == null ? '—' : `${Math.round(x * 100)}%`);
 const sgn = (x: number | null | undefined, d = 2) => (x == null ? '—' : `${x > 0 ? '+' : ''}${x.toFixed(d)}%`);
-const hitCls = (x: number | null | undefined) => (x == null ? 'text-gray-500' : x >= 0.55 ? 'text-green-400' : x <= 0.45 ? 'text-red-400' : 'text-gray-200');
+const hitCls = (x: number | null | undefined) => (x == null ? 'text-gray-500' : x >= 0.55 ? 'text-emerald-400' : x <= 0.45 ? 'text-red-400' : 'text-gray-200');
 
 function AggRow({ label, a, strong }: { label: string; a: Agg; strong?: boolean }) {
   return (
@@ -105,14 +105,14 @@ export default function VerifyPanel() {
         <h2 className="font-semibold">Kiểm chứng bảng điểm</h2>
         <p className="text-xs text-gray-500">"Đúng" = giá đi theo chiều luận điểm sau 5 ngày giao dịch. Ngẫu nhiên ≈ 50%.</p>
       </div>
-      {err && <p className="text-xs text-red-400">❌ {err}</p>}
+      {err && <p className="text-xs text-red-400">Chưa tải được: {err}</p>}
 
       {/* ---- Backtest ---- */}
       <section className="space-y-2">
         <div className="flex items-center gap-2 flex-wrap">
           <h3 className="text-sm font-semibold text-accent">Backtest quá khứ</h3>
           {bt && <span className="text-[11px] text-gray-500">{bt.from} → {bt.to} · {bt.days} ngày · chạy lúc {new Date(bt.ranAt).toLocaleString('vi-VN')}</span>}
-          <button onClick={run} disabled={job?.status === 'running'} className="btn py-1.5 text-xs ml-auto">{job?.status === 'running' ? 'Đang chạy…' : bt ? 'Chạy lại' : 'Chạy backtest'}</button>
+          <button onClick={run} disabled={job?.status === 'running'} className="btn-line ml-auto">{job?.status === 'running' ? 'Đang chạy…' : bt ? 'Chạy lại' : 'Chạy backtest'}</button>
         </div>
         {job?.status === 'running' && (
           <div>
@@ -176,7 +176,7 @@ export default function VerifyPanel() {
                     {log.logs.slice(0, 15).map((l) => (
                       <tr key={l.id} className="border-b border-border/40">
                         <td className="py-1 tabular-nums text-gray-400">{l.tradeDate.slice(5)}</td>
-                        <td>{l.standAside ? '⛔ ' : ''}{l.dir === 'BULL' ? 'Tăng' : l.dir === 'BEAR' ? 'Giảm' : '—'} <span className="text-gray-500">· {l.grade === 'KHÔNG CÓ LUẬN ĐIỂM' ? 'không' : l.grade.toLowerCase()}</span></td>
+                        <td>{l.standAside ? 'Đứng ngoài, ' : ''}{l.dir === 'BULL' ? 'Tăng' : l.dir === 'BEAR' ? 'Giảm' : '—'} <span className="text-gray-500">· {l.grade === 'KHÔNG CÓ LUẬN ĐIỂM' ? 'không' : l.grade.toLowerCase()}</span></td>
                         <td className="text-right tabular-nums">{l.score > 0 ? '+' : ''}{l.score}</td>
                         <td className="text-right tabular-nums">{sgn(l.ret1)}</td>
                         <td className="text-right tabular-nums">{sgn(l.ret5)}</td>

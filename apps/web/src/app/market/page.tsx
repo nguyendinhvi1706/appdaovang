@@ -1,8 +1,9 @@
 'use client';
+import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import AppShell from '@/components/AppShell';
 import MarketChart, { INK } from '@/components/MarketChart';
-import { Chip, Dot, Failure, Field, Loaded, Meter, Panel, Segmented, Skeleton, Switch, Tone } from '@/components/ui';
+import { Chip, Dot, Failure, Field, Loaded, Meter, Panel, Segmented, Skeleton, Tone } from '@/components/ui';
 import { api } from '@/lib/api';
 import { hm, left, num, px } from '@/lib/daily';
 import { Chart, dot, fullDate, Incident, prepend, readView, refresh, Row, saveView, Shown, signed, stamp, Status, Tf, TFS, tfName } from '@/lib/market';
@@ -140,13 +141,8 @@ function Table() {
 }
 
 function DataPanel({ load }: { load: Load<Status> }) {
-  const [busy, setBusy] = useState(false), [msg, setMsg] = useState('');
-  const toggle = async (on: boolean) => {
-    setBusy(true); setMsg('');
-    try { await api('/data/switch', { method: 'POST', body: JSON.stringify({ on }) }); load.reload(); } catch (e: any) { setMsg(`Chưa đổi được: ${e.message}`); } finally { setBusy(false); }
-  };
   return (
-    <Panel title="Dữ liệu" icon="database">
+    <Panel title="Dữ liệu" icon="database" side={<Link href="/settings#nguon" className="link">Cài đặt</Link>}>
       <Loaded load={load}>
         {(s) => {
           const { feed: f, spot, quality: q, loading: l, frames } = s, m15 = frames.find((x) => x.tf === '15m'), total = frames.reduce((a, x) => a + x.n, 0);
@@ -164,10 +160,7 @@ function DataPanel({ load }: { load: Load<Status> }) {
                 <Field label="Lượt gọi hôm nay" tone={f.saving ? 'warn' : undefined} hint={f.saving ? 'đang gọi thưa lại, chừa cho phiên Mỹ' : undefined}>{num(f.used)}/{num(f.limit)}</Field>
                 {m15 && <Field label="Kho lịch sử" hint={`từ ${fullDate(m15.from).slice(3)}${s.night ? `, ghi lúc ${stamp(s.night.at)}` : ''}`}>{num(total)} nến</Field>}
               </dl>
-              <div className="mt-2 border-t border-border pt-2">
-                <Switch on={!s.off} busy={busy} onChange={toggle} label="Dùng kho nến" hint={s.off ? 'Đang tắt. App lấy 500 nến thẳng từ nguồn như trước, nến trong kho vẫn còn nguyên.' : 'Tắt đi thì app lấy nến thẳng từ nguồn như trước khi có kho.'} />
-                {msg && <p role="alert" className="mt-2 text-sm text-red-400">{msg}</p>}
-              </div>
+              {s.off && <p className="mt-2 border-t border-border pt-3 text-sm text-amber-300">Kho nến đang tắt. App lấy 500 nến thẳng từ nguồn.</p>}
             </>
           );
         }}

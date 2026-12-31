@@ -1,13 +1,13 @@
 'use client';
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
-import AppShell from '@/components/AppShell';
+import { useState } from 'react';
+import Page from '@/components/Page';
 import EconomicCalendar from '@/components/EconomicCalendar';
-import { api } from '@/lib/api';
 import { dayOf, noon, Overview, usd } from '@/lib/models';
+import { Loaded, Skeleton, Stale } from '@/components/ui';
 import { useLoad } from '@/lib/useLoad';
 
-type Session = { id: string; name: string; hours: string; avgRange: number | null; todayRange: number | null; status: 'chưa mở' | 'đang chạy' | 'đã xong'; pctOfAvg: number | null };
+type Session = { id: string; name: string; hours: string; avgRange: number | null; todayRange: number | null; status: 'chưa mở' | 'đang chạy' | 'đã xong' | 'đang nghỉ'; pctOfAvg: number | null };
 type Vol = {
   symbol: string; time: string; price: number; pipSize: number;
   regime: { label: 'CAO' | 'BÌNH THƯỜNG' | 'THẤP'; ratio: number | null; note: string };
@@ -82,48 +82,19 @@ function Guess() {
 
 export default function VolatilityPage() {
   const [symbol, setSymbol] = useState('XAUUSD');
-  const [v, setV] = useState<Vol | null>(null);
-  const [err, setErr] = useState('');
-  const [loading, setLoading] = useState(true);
-
-  const load = useCallback(async () => {
-    try {
-      setErr('');
-      setV(await api<Vol>(`/market/volatility/${symbol}`));
-    } catch (e: any) {
-      setErr(e.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [symbol]);
-
-  useEffect(() => {
-    setLoading(true);
-    load();
-    const t = setInterval(load, 60_000);
-    return () => clearInterval(t);
-  }, [load]);
+  const load = useLoad<Vol>(`/market/volatility/${symbol}`, 60), v = load.data;
 
   const nowVnH = (new Date().getUTCHours() + 7) % 24;
   const maxH = v ? Math.max(...v.hourly.map((h) => h.avgRange), 0.0001) : 1;
   const maxD = v ? Math.max(...v.daily.map((d) => d.range), 0.0001) : 1;
-  const regimeCls = v?.regime.label === 'CAO' ? 'text-red-400 border-red-400/50 bg-red-400/10' : v?.regime.label === 'THẤP' ? 'text-sky-300 border-sky-400/50 bg-sky-400/10' : 'text-green-400 border-green-400/50 bg-green-400/10';
+  const regimeCls = v?.regime.label === 'CAO' ? 'text-red-400 border-red-400/50 bg-red-400/10' : v?.regime.label === 'THẤP' ? 'text-sky-300 border-sky-400/50 bg-sky-400/10' : 'text-emerald-400 border-green-400/50 bg-green-400/10';
 
   return (
-    <AppShell>
-      <div className="flex items-center gap-3 flex-wrap mb-4">
-        <h1 className="text-2xl font-bold">Biến động</h1>
-        <select className="input w-auto py-1.5" value={symbol} onChange={(e) => setSymbol(e.target.value)}>
-          {SYMBOLS.map((s) => <option key={s}>{s}</option>)}
-        </select>
-        {v && <span className="text-xs text-gray-500 ml-auto">Cập nhật {new Date(v.time).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} · tự làm mới mỗi phút</span>}
-      </div>
-
-      {loading && !v && <div className="card text-gray-400">Đang tính biến động…</div>}
-      {err && <div className="card text-red-400 text-sm">❌ {err}</div>}
-
-      {v && (
+    <Page title="Biến động" desc={v ? `Hôm nay giá chạy mạnh hay yếu so với mọi khi. Số liệu lúc ${new Date(v.time).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}.` : 'Hôm nay giá chạy mạnh hay yếu so với mọi khi.'}
+      side={<select className="input w-auto" aria-label="Mã" value={symbol} onChange={(e) => setSymbol(e.target.value)}>{SYMBOLS.map((s) => <option key={s}>{s}</option>)}</select>}>
+      {!v ? <div className="card"><Loaded load={load} skeleton={<div className="space-y-4"><Skeleton className="h-8 w-40" /><Skeleton className="h-24" /><Skeleton /></div>}>{() => null}</Loaded></div> : (
         <div className="space-y-4">
+          {load.error && <Stale />}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <div className="card lg:col-span-2">
               <div className="flex items-start gap-3 flex-wrap">
@@ -170,7 +141,7 @@ export default function VolatilityPage() {
                 <div className="h-2 rounded-full bg-border/60 mt-2 overflow-hidden">
                   <div className={`h-full ${(s.pctOfAvg ?? 0) > 130 ? 'bg-red-400' : sessColor[s.id]}`} style={{ width: `${Math.min(100, s.pctOfAvg ?? 0)}%` }} />
                 </div>
-                <div className="text-xs text-gray-500 mt-1">{s.pctOfAvg != null ? `${s.pctOfAvg}% so với biên độ trung bình phiên` : 'Phiên chưa mở hôm nay'}</div>
+                <div className="text-xs text-gray-500 mt-1">{s.pctOfAvg != null ? `${s.pctOfAvg}% so với biên độ trung bình phiên` : s.status === 'đang nghỉ' ? 'Thị trường đang nghỉ' : 'Phiên chưa mở hôm nay'}</div>
               </div>
             ))}
           </div>
@@ -226,6 +197,6 @@ export default function VolatilityPage() {
           </div>
         </div>
       )}
-    </AppShell>
+    </Page>
   );
 }

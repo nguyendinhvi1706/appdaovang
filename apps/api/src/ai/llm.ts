@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { keyBook, troubleOf } from '../common/key-book';
 import { AiKind, AiMeter } from './usage';
 
 /**
@@ -99,12 +100,14 @@ async function callOnce(kind: AiKind, model: string, messages: LlmMessage[], tem
     signal: signal ? AbortSignal.any?.([limit, signal]) ?? limit : limit,
   }).catch((e) => {
     meter.add(kind, { status: 0 });
+    keyBook.bad('ai', 'MANG');
     throw new LlmError(`không kết nối được tới ${baseUrl} (${String(e?.message ?? e)})`);
   });
   const text = await res.text().catch(() => '');
   let json: any = null;
   try { json = JSON.parse(text); } catch { /* ignore */ }
   meter.add(kind, { status: res.status, usage: json?.usage, headers: res.headers });
+  if (res.ok) keyBook.ok('ai'); else if (!isModelGone(res.status, text)) keyBook.bad('ai', troubleOf(res.status));
   if (!res.ok) return { ok: false as const, status: res.status, text, wait: Number(res.headers.get('retry-after')) || undefined };
   const content = json?.choices?.[0]?.message?.content;
   if (typeof content !== 'string' || !content.trim()) {

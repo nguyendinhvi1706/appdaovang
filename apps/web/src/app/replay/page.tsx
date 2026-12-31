@@ -1,7 +1,9 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createChart, ColorType, IChartApi, ISeriesApi, UTCTimestamp } from 'lightweight-charts';
-import AppShell from '@/components/AppShell';
+import ChartCover from '@/components/ChartCover';
+import Page from '@/components/Page';
+import { Icon, Segmented } from '@/components/ui';
 import { api } from '@/lib/api';
 
 type Candle = { time: number; open: number; high: number; low: number; close: number };
@@ -21,7 +23,7 @@ export default function ReplayPage() {
   const [pos, setPos] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<(typeof speeds)[number]>(2);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(''), [loading, setLoading] = useState(true), wanted = useRef('');
 
   const render = useCallback((idx: number) => {
     const series = seriesRef.current;
@@ -60,23 +62,24 @@ export default function ReplayPage() {
   }, [speed]);
 
   const load = useCallback(async () => {
-    stop(); setError('');
+    const key = `${symbol}|${interval}`;
+    if (wanted.current !== key) { wanted.current = key; candlesRef.current = []; setTotal(0); render(0); }
+    stop(); setError(''); setLoading(true);
     try {
       const raw = await api<Candle[]>(`/market/candles/${symbol}?interval=${interval}`);
+      if (wanted.current !== key) return;
       const data = raw
         .filter((c) => c && c.open != null && c.close != null)
         .sort((a, b) => a.time - b.time)
         .filter((c, i, arr) => i === 0 || c.time !== arr[i - 1].time);
-      if (!data.length) throw new Error('Không có dữ liệu nến.');
+      if (!data.length) throw new Error('không có nến nào cho mã và khung này');
       candlesRef.current = data;
       setTotal(data.length);
       const start = Math.max(30, Math.floor(data.length * 0.2));
       posRef.current = start; // để initChart vẽ đúng vị trí nếu chart chưa sẵn sàng
       render(start);
       chartRef.current?.timeScale().fitContent();
-    } catch (err: any) {
-      setError(err.message);
-    }
+    } catch (err: any) { if (wanted.current === key) setError(err.message); } finally { if (wanted.current === key) setLoading(false); }
   }, [symbol, interval, render, stop]);
 
   // Callback ref: AppShell render null lúc check đăng nhập nên div chart xuất hiện
@@ -117,48 +120,23 @@ export default function ReplayPage() {
   const last = candlesRef.current[pos - 1];
 
   return (
-    <AppShell>
-      <div className="flex items-center gap-3 flex-wrap mb-3">
-        <h1 className="text-2xl font-bold">Replay</h1>
-        <select className="input w-auto" value={symbol} onChange={(e) => setSymbol(e.target.value)}>
-          {['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'BTC-USD'].map((x) => <option key={x}>{x}</option>)}
-        </select>
-        <select className="input w-auto" value={interval} onChange={(e) => setIntervalV(e.target.value)}>
-          {['5m', '15m', '30m', '1h', '4h', '1d'].map((x) => <option key={x}>{x}</option>)}
-        </select>
-        {last && (
-          <span className="text-sm text-gray-400">
-            {new Date(last.time * 1000).toLocaleString('vi-VN')} · Close: <b className="text-gray-200">{last.close.toFixed(2)}</b>
-          </span>
-        )}
-        {error && <span className="text-sm text-red-400">{error}</span>}
-      </div>
-
-      <div className="card p-0 relative overflow-hidden mb-3" style={{ height: 'calc(100vh - 240px)', minHeight: 400 }}>
+    <Page title="Tua lại phiên" desc="Lùi về quá khứ rồi chạy từng nến để luyện đọc giá. Thử đoán hướng trước khi bấm tới."
+      side={<><select className="input w-auto" aria-label="Mã" value={symbol} onChange={(e) => setSymbol(e.target.value)}>{['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'BTC-USD'].map((x) => <option key={x}>{x}</option>)}</select>
+        <select className="input w-auto" aria-label="Khung giờ" value={interval} onChange={(e) => setIntervalV(e.target.value)}>{['5m', '15m', '30m', '1h', '4h', '1d'].map((x) => <option key={x}>{x}</option>)}</select></>}>
+      <div className="card relative overflow-hidden !p-0" style={{ height: 'calc(100dvh - 24rem)', minHeight: 320 }}>
         <div ref={initChart} className="absolute inset-0" />
+        <ChartCover error={error} loading={loading} first={!total} onRetry={load} />
       </div>
-
-      <div className="card flex items-center gap-3 flex-wrap">
-        <button className="btn" onClick={() => (playing ? stop() : play())}>
-          {playing ? '⏸ Dừng' : '▶ Chạy'}
-        </button>
-        <button className="px-3 py-2 rounded-lg border border-border hover:border-accent" onClick={() => { stop(); render(Math.max(1, pos - 1)); }}>⏮ -1</button>
-        <button className="px-3 py-2 rounded-lg border border-border hover:border-accent" onClick={() => { stop(); render(Math.min(total, pos + 1)); }}>+1 ⏭</button>
-        <div className="flex rounded-lg border border-border overflow-hidden">
-          {speeds.map((sp) => (
-            <button key={sp} onClick={() => setSpeed(sp)}
-              className={`px-3 py-2 text-sm ${speed === sp ? 'bg-accent text-black font-semibold' : 'hover:bg-panel'}`}>
-              {sp}x
-            </button>
-          ))}
+      <section aria-label="Điều khiển" className="card mt-4">
+        <input type="range" aria-label="Vị trí nến" min={1} max={Math.max(1, total)} value={pos} disabled={!total} className="h-8 w-full accent-[#d4a017]" onChange={(e) => { stop(); render(+e.target.value); }} />
+        <p className="flex justify-between gap-3 text-sm tabular-nums text-gray-400"><span>{last ? <>{new Date(last.time * 1000).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'numeric', year: 'numeric' })}, giá <b className="text-gray-100">{last.close.toFixed(2)}</b></> : 'Chưa có nến'}</span><span>{pos}/{total}</span></p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button className="btn-line !px-3" aria-label="Lùi một nến" disabled={!total} onClick={() => { stop(); render(Math.max(1, pos - 1)); }}><Icon name="prev" /></button>
+          <button className="btn min-w-[7rem]" disabled={!total} onClick={() => (playing ? stop() : play())}><Icon name={playing ? 'pause' : 'play'} className="h-4 w-4" />{playing ? 'Dừng' : 'Chạy'}</button>
+          <button className="btn-line !px-3" aria-label="Tới một nến" disabled={!total} onClick={() => { stop(); render(Math.min(total, pos + 1)); }}><Icon name="next" /></button>
+          <div className="w-full sm:ml-auto sm:w-56"><Segmented label="Tốc độ" value={String(speed)} options={speeds.map((x) => [String(x), `${x}×`] as const)} onChange={(x) => setSpeed(+x as (typeof speeds)[number])} /></div>
         </div>
-        <input type="range" min={1} max={total} value={pos} className="flex-1 min-w-40 accent-[#d4a017]"
-          onChange={(e) => { stop(); render(+e.target.value); }} />
-        <span className="text-sm text-gray-400 tabular-nums">{pos}/{total}</span>
-      </div>
-      <p className="text-xs text-gray-500 mt-2">
-        Tua chart về quá khứ rồi chạy từng nến để luyện kỹ năng đọc price action — thử đoán hướng trước khi bấm +1.
-      </p>
-    </AppShell>
+      </section>
+    </Page>
   );
 }
